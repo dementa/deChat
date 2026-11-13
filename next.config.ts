@@ -4,7 +4,8 @@ const nextConfig: NextConfig = {
   // Self-contained server bundle for deploying to the VPS (see deploy/deploy.sh)
   output: "standalone",
   // Let testers on the public tunnel get hot reload in dev
-  allowedDevOrigins: ["*.trycloudflare.com"],
+  // …and phones on the same Wi-Fi (plus 127.0.0.1 for a second test login).
+  allowedDevOrigins: ["*.trycloudflare.com", "127.0.0.1", "172.20.10.*", "192.168.*.*", "10.*.*.*"],
   cacheComponents: true,
   partialPrefetching: true,
   async rewrites() {

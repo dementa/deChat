@@ -260,7 +260,7 @@ function Steps({ platform, canPrompt, onInstall }: { platform: Platform; canProm
 function Step({ n, children }: { n: number; children: React.ReactNode }) {
   return (
     <li className="flex gap-3.5">
-      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#a796dc] text-[13px] font-bold text-black">{n}</span>
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--accent-strong)] text-[13px] font-bold text-black">{n}</span>
       <p className="pt-0.5 text-[14.5px] leading-relaxed text-white/85">{children}</p>
     </li>
   );

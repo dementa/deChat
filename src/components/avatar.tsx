@@ -20,9 +20,14 @@ function hash(s: string) {
   return Math.abs(h);
 }
 
+/** "Retisha 🦋 Nakiyemba" → "RN". Emoji and symbols are skipped; "🦋🦋" alone → "🦋". */
 export function initials(name: string) {
-  const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+  const words = name.trim().split(/\s+/);
+  const letters = words.map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter((c): c is string => !!c);
+  if (letters.length) return (letters[0] + (letters.length > 1 ? letters[letters.length - 1] : "")).toUpperCase();
+  // Only emoji: show the first whole one (not half of it).
+  const first = [...new Intl.Segmenter().segment(name.trim())][0]?.segment;
+  return first || "?";
 }
 
 export function Avatar({

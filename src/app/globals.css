@@ -53,22 +53,94 @@ img {
   }
 }
 
-/* Teal → lavender wash behind the home header */
-.gradient-home {
-  background:
-    radial-gradient(90% 70% at 0% 0%, #7eb3ad 0%, transparent 60%),
-    radial-gradient(80% 90% at 100% 20%, #a796dc 0%, transparent 65%),
-    radial-gradient(70% 60% at 20% 100%, #93a9c4 0%, transparent 70%),
-    linear-gradient(160deg, #88a9b0 0%, #9c9bcb 55%, #a3a0c6 100%);
+/*
+ * Color themes (picked in Me → Colors, see src/lib/themes.ts).
+ *   --a, --b, --c  the three hues of the background washes
+ *   --n            the neutral the chat wash starts from
+ *   --accent       links, unread counts, "typing…";  --accent-soft lighter text;  --accent-strong filled badges
+ */
+:root,
+html[data-theme="lavender"] {
+  --a: #7eb3ad;
+  --b: #a796dc;
+  --c: #93a9c4;
+  --n: #8c9099;
+  --accent: #b9aaf0;
+  --accent-soft: #d2c7fa;
+  --accent-strong: #a796dc;
+}
+html[data-theme="ocean"] {
+  --a: #4fb3b0;
+  --b: #6f8fd8;
+  --c: #5fa8c9;
+  --n: #7f8c99;
+  --accent: #8fc4f0;
+  --accent-soft: #c4e2fa;
+  --accent-strong: #6fa8dc;
+}
+html[data-theme="sunset"] {
+  --a: #e3c27a;
+  --b: #d77f9a;
+  --c: #e0a07a;
+  --n: #9a8c88;
+  --accent: #f2b38f;
+  --accent-soft: #fbd6c2;
+  --accent-strong: #e59a7a;
+}
+html[data-theme="rose"] {
+  --a: #e6a7b0;
+  --b: #c785c9;
+  --c: #d79bb8;
+  --n: #998a93;
+  --accent: #f0a8cd;
+  --accent-soft: #fad2e6;
+  --accent-strong: #dc8fb8;
+}
+html[data-theme="forest"] {
+  --a: #7fb88f;
+  --b: #8fb07a;
+  --c: #6fa8a0;
+  --n: #8a948c;
+  --accent: #a8dcb0;
+  --accent-soft: #d0f0d4;
+  --accent-strong: #86c495;
+}
+html[data-theme="midnight"] {
+  --a: #3f6472;
+  --b: #5b4a86;
+  --c: #4a5578;
+  --n: #3a3d48;
+  --accent: #9fa8ff;
+  --accent-soft: #cfd3ff;
+  --accent-strong: #7f88e6;
 }
 
-/* Gray → lavender → teal wash behind the conversation */
+/* Wash behind the home header */
+.gradient-home {
+  background:
+    radial-gradient(90% 70% at 0% 0%, var(--a) 0%, transparent 60%),
+    radial-gradient(80% 90% at 100% 20%, var(--b) 0%, transparent 65%),
+    radial-gradient(70% 60% at 20% 100%, var(--c) 0%, transparent 70%),
+    linear-gradient(
+      160deg,
+      color-mix(in oklab, var(--a) 55%, var(--c)) 0%,
+      color-mix(in oklab, var(--b) 70%, var(--c)) 55%,
+      color-mix(in oklab, var(--b) 75%, var(--n)) 100%
+    );
+}
+
+/* Wash behind the conversation */
 .gradient-chat {
   background:
-    radial-gradient(90% 40% at 50% 0%, #8c9099 0%, transparent 100%),
-    radial-gradient(90% 50% at 85% 55%, #a395d3 0%, transparent 75%),
-    radial-gradient(90% 45% at 0% 100%, #7fb5ae 0%, transparent 80%),
-    linear-gradient(180deg, #8f939c 0%, #9d97c4 55%, #8eaab4 100%);
+    radial-gradient(90% 40% at 50% 0%, var(--n) 0%, transparent 100%),
+    radial-gradient(90% 50% at 85% 55%, color-mix(in oklab, var(--b) 85%, var(--n)) 0%, transparent 75%),
+    radial-gradient(90% 45% at 0% 100%, var(--a) 0%, transparent 80%),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--n) 90%, white) 0%,
+      color-mix(in oklab, var(--b) 75%, var(--n)) 55%,
+      color-mix(in oklab, var(--a) 60%, var(--c)) 100%
+    );
 }
 
 .no-scrollbar {
@@ -107,7 +179,7 @@ img {
 
 /* A message you jumped to from a reply quote. */
 @keyframes msg-flash {
-  0%, 30% { background-color: rgb(185 170 240 / 0.28); }
+  0%, 30% { background-color: color-mix(in oklab, var(--accent) 28%, transparent); }
   100% { background-color: transparent; }
 }
 .msg-flash {

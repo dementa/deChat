@@ -188,7 +188,7 @@ export function RecordingBar({
         type="button"
         onClick={onSend}
         aria-label="Send voice message"
-        className="grid h-[34px] w-[46px] shrink-0 place-items-center rounded-full bg-[#a796dc] text-black transition active:scale-95"
+        className="grid h-[34px] w-[46px] shrink-0 place-items-center rounded-full bg-[var(--accent-strong)] text-black transition active:scale-95"
       >
         <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
           <path d="M3.4 20.4 21 12 3.4 3.6l.02 6.53L15 12 3.42 13.87z" />
@@ -305,7 +305,7 @@ export function VoicePlayer({
   };
 
   const played = duration ? position / duration : 0;
-  const accent = mine ? "bg-white" : "bg-[#d9d0ff]";
+  const accent = mine ? "bg-white" : "bg-[var(--accent-soft)]";
 
   return (
     <div className="flex w-[min(272px,68vw)] items-center gap-2.5 px-1.5 pb-0.5 pt-1.5">

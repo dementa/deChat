@@ -349,6 +349,26 @@ function uploadedLibrary(conversationId: string): DuetMedia[] {
   }));
 }
 
+/**
+ * Take a song/video off this chat's "Played in this chat" list. A file uploaded
+ * only for the Duet (not shared as a message) is deleted from disk too.
+ */
+export async function forgetMedia(conversationId: string, fileId: string): Promise<string | null> {
+  const room = duets.get(conversationId);
+  if (room?.fileId === fileId) return "That one is playing now. End the Duet first.";
+  if (room?.queue.some((q) => q.fileId === fileId)) return "That one is in Up next. Remove it there first.";
+  const link = db.prepare("DELETE FROM duet_links WHERE conversation_id = ? AND video_id = ?").run(conversationId, fileId);
+  const media = db.prepare("DELETE FROM duet_media WHERE conversation_id = ? AND file_id = ?").run(conversationId, fileId);
+  if (!link.changes && !media.changes) return "Already removed";
+  if (media.changes) {
+    const shared = db.prepare("SELECT 1 FROM messages WHERE file_id = ?").get(fileId);
+    const elsewhere = db.prepare("SELECT 1 FROM duet_media WHERE file_id = ?").get(fileId);
+    if (!shared && !elsewhere && !duets.inUse().has(fileId)) await deleteFile(fileId).catch(() => {});
+  }
+  hub.publish(memberIds(conversationId), { type: "duetLibrary", conversationId });
+  return null;
+}
+
 export const isInLibrary = (conversationId: string, fileId: string) =>
   !!db.prepare("SELECT 1 FROM duet_media WHERE conversation_id = ? AND file_id = ?").get(conversationId, fileId);
 

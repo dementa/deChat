@@ -20,6 +20,7 @@ import {
   PlusIcon,
   ShuffleIcon,
   SkipNextIcon,
+  TrashIcon,
   TvIcon,
 } from "./icons";
 import { clock } from "@/lib/format";
@@ -378,6 +379,27 @@ export function DuetPage({ id }: { id: string }) {
                       </button>
                     ))}
                   </div>
+
+                  {/* Stop */}
+                  <div className="mt-3 flex justify-center gap-2">
+                    {mine && (
+                      <button
+                        onClick={leave}
+                        className="flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-4 text-[12.5px] font-semibold ring-1 ring-white/20 transition hover:bg-white/25 active:scale-95"
+                      >
+                        <CloseIcon className="h-3 w-3" /> Stop on this device
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        if (mine) leave();
+                        duetAction(id, { action: "stop" }).catch(() => {});
+                      }}
+                      className="flex h-9 items-center rounded-full bg-red-500/20 px-4 text-[12.5px] font-semibold text-red-200 ring-1 ring-red-300/30 transition hover:bg-red-500/30 active:scale-95"
+                    >
+                      End for both
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="mt-5 text-center">
@@ -542,6 +564,19 @@ export function DuetPage({ id }: { id: string }) {
                             {duet ? <PlusIcon className="h-4 w-4" /> : <PlayFilledIcon className="ml-0.5 h-3.5 w-3.5" />}
                           </button>
                         )}
+                        {!current && (
+                          <button
+                            onClick={() =>
+                              duetAction(id, { action: "forget", fileId: m.fileId })
+                                .then(() => setNotice("Removed"))
+                                .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't remove"))
+                            }
+                            aria-label={`Remove ${m.title}`}
+                            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/50 transition hover:bg-white/10 hover:text-red-300"
+                          >
+                            <TrashIcon className="h-4 w-4" />
+                          </button>
+                        )}
                       </li>
                     );
                   })}
@@ -549,17 +584,6 @@ export function DuetPage({ id }: { id: string }) {
               </section>
             )}
 
-            {duet && (
-              <button
-                onClick={() => {
-                  if (mine) leave();
-                  duetAction(id, { action: "stop" }).catch(() => {});
-                }}
-                className="mt-8 w-full rounded-xl py-2.5 text-[13px] font-medium text-red-300 transition hover:bg-white/[0.06]"
-              >
-                End Duet for both
-              </button>
-            )}
           </div>
         </div>
       </div>

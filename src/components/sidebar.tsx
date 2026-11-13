@@ -10,8 +10,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { DuetsTab, MeTab, TAB_BAR_SPACE, TabBar } from "./home-tabs";
 import { DuetChatLine } from "./duet";
 import { useHome } from "./stores";
-import { PlusIcon, SearchIcon } from "./icons";
+import { ArrowLeft, PlusIcon, SearchIcon } from "./icons";
+import { useSideScroll } from "./use-side-scroll";
 import { NewChat } from "./new-chat";
+import { GamesTab } from "./games-tab";
 import { formatListTime, previewText } from "@/lib/format";
 
 export function Sidebar() {
@@ -86,13 +88,15 @@ export function Sidebar() {
         .slice(0, 20),
     [circle.circle, online],
   );
+  const { ref: rowRef, edges, page: pageRow, remeasure } = useSideScroll<HTMLDivElement>();
+  useEffect(remeasure, [people, remeasure]);
   const openWith = (userId: string) => {
     const existing = conversations.find((c) => c.other.id === userId);
     if (existing) router.push(`/c/${existing.id}`);
     else openChatWith(userId).then((id) => router.push(`/c/${id}`), () => {});
   };
   const badge = requests > 0 && (
-    <span className="absolute -right-0.5 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#ff5a7a] px-1 text-[9.5px] font-bold text-white ring-2 ring-[#9c9bcb]">
+    <span className="absolute -right-0.5 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#ff5a7a] px-1 text-[9.5px] font-bold text-white ring-2 ring-[color-mix(in_oklab,var(--b)_70%,var(--c))]">
       {requests > 9 ? "9+" : requests}
     </span>
   );
@@ -138,7 +142,7 @@ export function Sidebar() {
           inert={collapsed}
         >
           {/* Clip only vertically (for the collapse); clipping the sides cut the first circle's ring. */}
-          <div className="min-h-0 overflow-x-visible overflow-y-clip">
+          <div className="min-h-0 min-w-0 overflow-x-visible overflow-y-clip">
             <h1 className="mt-9 text-[38px] font-semibold leading-[1.02] tracking-[-0.035em] lg:mt-7">
               Let&apos;s Stay
               <br />
@@ -147,7 +151,17 @@ export function Sidebar() {
 
             {/* A sideways-scrolling row also clips vertically: the padding keeps the rings and
                 request badge (drawn just outside each circle) from being cut off. */}
-            <div className="no-scrollbar -mx-4 mt-[18px] flex gap-3.5 overflow-x-auto px-4 pb-1.5 pt-1.5">
+            <div className="group/row relative -mx-4 mt-[18px]">
+            <div
+              ref={rowRef}
+              className="no-scrollbar flex cursor-grab select-none items-start gap-3.5 overflow-x-auto overscroll-x-contain px-4 pb-1.5 pt-1.5 active:cursor-grabbing"
+              style={{
+                // Fade the edge where there's more to scroll to.
+                maskImage: `linear-gradient(to right, ${edges.left ? "transparent 0, #000 36px" : "#000 0"}, ${
+                  edges.right ? "#000 calc(100% - 36px), transparent 100%" : "#000 100%"
+                })`,
+              }}
+            >
               <button
                 onClick={() => setNewChat({ query: "" })}
                 className="flex shrink-0 flex-col items-center gap-2"
@@ -166,13 +180,14 @@ export function Sidebar() {
                   key={u.id}
                   onClick={() => openWith(u.id)}
                   className="flex w-[58px] shrink-0 flex-col items-center gap-2"
+                  title={u.name}
                 >
-                  <span className="rounded-full p-[2.5px] ring-2 ring-white/90">
+                  <span className="grid h-[58px] w-[58px] shrink-0 place-items-center rounded-full ring-2 ring-inset ring-white/90">
                     <Avatar
                       user={u}
-                      size={51}
+                      size={50}
                       online={online.has(u.id)}
-                      ring="border-[#9c9bcb]"
+                      ring="border-[color-mix(in_oklab,var(--b)_70%,var(--c))]"
                     />
                   </span>
                   <span className="w-full truncate text-center text-[10.5px] font-medium">
@@ -180,6 +195,26 @@ export function Sidebar() {
                   </span>
                 </button>
               ))}
+            </div>
+            {/* Arrows for mouse users; touch screens just swipe. */}
+            {edges.left && (
+              <button
+                onClick={() => pageRow(-1)}
+                aria-label="Scroll circle left"
+                className="absolute left-1 top-[22px] hidden h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 ring-1 ring-white/20 backdrop-blur transition group-hover/row:opacity-100 [@media(hover:hover)]:grid"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+            {edges.right && (
+              <button
+                onClick={() => pageRow(1)}
+                aria-label="Scroll circle right"
+                className="absolute right-1 top-[22px] hidden h-8 w-8 place-items-center rounded-full bg-black/45 text-white opacity-0 ring-1 ring-white/20 backdrop-blur transition group-hover/row:opacity-100 [@media(hover:hover)]:grid"
+              >
+                <ArrowLeft className="h-4 w-4 rotate-180" />
+              </button>
+            )}
             </div>
           </div>
         </div>
@@ -212,7 +247,7 @@ export function Sidebar() {
               onClick={() => setNewChat({ query: "" })}
               className="-mx-2 mb-1 flex w-[calc(100%+1rem)] items-center gap-3.5 rounded-2xl bg-white/[0.05] px-3 py-3 text-left ring-1 ring-white/10 transition hover:bg-white/[0.08]"
             >
-              <span className="grid h-[38px] w-[38px] place-items-center rounded-full bg-[#a796dc] text-[15px] font-bold text-black">
+              <span className="grid h-[38px] w-[38px] place-items-center rounded-full bg-[var(--accent-strong)] text-[15px] font-bold text-black">
                 {requests}
               </span>
               <span className="min-w-0 flex-1">
@@ -223,7 +258,7 @@ export function Sidebar() {
                   {circle.incoming.map((u) => u.name.split(" ")[0]).join(", ")} want{requests === 1 ? "s" : ""} to join your circle
                 </span>
               </span>
-              <span className="text-[12.5px] font-semibold text-[#b9aaf0]">Review</span>
+              <span className="text-[12.5px] font-semibold text-[var(--accent)]">Review</span>
             </button>
           </li>
         )}
@@ -250,7 +285,7 @@ export function Sidebar() {
                       {c.other.name}
                     </span>
                     <span
-                      className={`shrink-0 text-[10.5px] ${c.unread ? "text-[#b9aaf0]" : "text-white/45"}`}
+                      className={`shrink-0 text-[10.5px] ${c.unread ? "text-[var(--accent)]" : "text-white/45"}`}
                     >
                       {formatListTime(
                         c.lastMessage?.createdAt ?? c.lastMessageAt,
@@ -266,7 +301,7 @@ export function Sidebar() {
                       className={`min-w-0 flex-1 truncate text-[12.5px] ${c.unread ? "font-medium text-white/85" : "text-white/50"}`}
                     >
                       {typingNow ? (
-                        <span className="text-[#b9aaf0]">typing…</span>
+                        <span className="text-[var(--accent)]">typing…</span>
                       ) : c.lastMessage ? (
                         <>
                           {c.lastMessage.senderId === me.id && "You: "}
@@ -278,7 +313,7 @@ export function Sidebar() {
                     </p>
                     )}
                     {c.unread > 0 && (
-                      <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#a796dc] px-1.5 text-[10px] font-semibold text-black">
+                      <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--accent-strong)] px-1.5 text-[10px] font-semibold text-black">
                         {c.unread > 99 ? "99+" : c.unread}
                       </span>
                     )}
@@ -298,7 +333,7 @@ export function Sidebar() {
                 </p>
                 <button
                   onClick={() => setNewChat({ query: query.trim() })}
-                  className="mt-3 text-sm font-medium text-[#b9aaf0] hover:underline"
+                  className="mt-3 text-sm font-medium text-[var(--accent)] hover:underline"
                 >
                   Search people instead
                 </button>
@@ -346,6 +381,8 @@ export function Sidebar() {
             />
           ) : tab === "duets" ? (
             <DuetsTab />
+          ) : tab === "games" ? (
+            <GamesTab />
           ) : tab === "me" ? (
             <MeTab />
           ) : (

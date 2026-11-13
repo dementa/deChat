@@ -1,3 +1,4 @@
+/** Line icons (24×24, stroke = currentColor). */
 type P = React.SVGProps<SVGSVGElement>;
 
 const base = {
@@ -63,6 +64,27 @@ export const LogoutIcon = (p: P) => (
 export const CloseIcon = (p: P) => (
   <svg {...base} {...p}>
     <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+);
+
+export const GamepadIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M7 7h10a5 5 0 0 1 4.9 6l-.7 3.4a2.6 2.6 0 0 1-4.4 1.3L14.5 15h-5l-2.3 2.7a2.6 2.6 0 0 1-4.4-1.3L2.1 13A5 5 0 0 1 7 7Z" />
+    <path d="M8 10v3M6.5 11.5h3" />
+    <circle cx="15.5" cy="10.5" r=".6" fill="currentColor" />
+    <circle cx="17.5" cy="12.5" r=".6" fill="currentColor" />
+  </svg>
+);
+
+export const FlagIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
+  </svg>
+);
+
+export const TrashIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
   </svg>
 );
 

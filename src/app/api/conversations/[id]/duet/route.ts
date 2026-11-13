@@ -1,7 +1,7 @@
 import { isMember, otherMember } from "@/server/chat";
 import { inCircle } from "@/server/circle";
 import { db } from "@/server/db";
-import { duetLibrary, duets, isInLibrary, songTitle, youtubeSong, type Song } from "@/server/duet";
+import { duetLibrary, duets, forgetMedia, isInLibrary, songTitle, youtubeSong, type Song } from "@/server/duet";
 import { getFile } from "@/server/files";
 import { error, json, readJson, withUser } from "@/server/http";
 import { pushTo } from "@/server/push";
@@ -40,7 +40,7 @@ function songFor(fileId: unknown, userId: string, conversationId: string): Song 
  *     | { action: "duration", fileId, seconds } | { action: "unqueue", itemId } | { action: "move", itemId, to }
  *     | { action: "shuffle" } | { action: "next" } | { action: "ended", fileId }
  *     | { action: "play" | "pause" | "seek", position } | { action: "listen", here }
- *     | { action: "react", emoji } | { action: "stop" }
+ *     | { action: "react", emoji } | { action: "stop" } | { action: "forget", fileId }
  */
 export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
@@ -133,6 +133,10 @@ export async function POST(req: Request, ctx: Ctx) {
       case "stop":
         duets.stop(id);
         return reply(null);
+      case "forget": {
+        const problem = await forgetMedia(id, String(body.fileId ?? ""));
+        return problem ? error(problem, 409) : json({ library: duetLibrary(id) });
+      }
       default:
         return error("Unknown action", 400);
     }

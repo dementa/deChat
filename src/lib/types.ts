@@ -117,7 +117,30 @@ export type ServerEvent =
   | { type: "duetLibrary"; conversationId: string }
   /** Someone started a Duet, or is calling you in to one you haven't joined. */
   | { type: "duetInvite"; conversationId: string; from: string; title: string; kind: DuetKind }
-  | { type: "duetReaction"; conversationId: string; userId: string; emoji: string; id: string };
+  | { type: "duetReaction"; conversationId: string; userId: string; emoji: string; id: string }
+  | { type: "race"; conversationId: string; race: Race | null; serverNow: number }
+  /** The other racer's runner: x, y, facing (1/-1), dead (1/0). */
+  | { type: "racePos"; conversationId: string; userId: string; p: [number, number, number, number] }
+  | { type: "raceInvite"; conversationId: string; from: string };
+
+/** A Trap Race between the two people in a chat. */
+export type Race = {
+  conversationId: string;
+  players: [string, string];
+  /** Index into LEVELS. */
+  level: number;
+  round: number;
+  /** "running" covers the countdown too: the race starts at startAt (server clock). */
+  state: "waiting" | "running" | "done";
+  ready: string[];
+  /** Who has the game open right now. A round starts once both are ready and here. */
+  present: string[];
+  startAt: number | null;
+  winner: string | null;
+  /** The winner's time in ms, or null for a forfeit. */
+  time: number | null;
+  wins: Record<string, number>;
+};
 
 /** How someone relates to me: in my circle, a request either way, or a stranger. */
 export type Relation = "circle" | "incoming" | "outgoing" | "none";

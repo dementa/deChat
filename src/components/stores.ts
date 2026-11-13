@@ -4,7 +4,7 @@ import { create } from "zustand";
 
 /* Home screen UI: which tab is showing, the Circle tab's search, the + menu. */
 
-export type HomeTab = "chats" | "circle" | "duets" | "me";
+export type HomeTab = "chats" | "circle" | "duets" | "games" | "me";
 
 type HomeState = {
   tab: HomeTab;
@@ -12,6 +12,9 @@ type HomeState = {
   circle: { query: string; focus: boolean; key: number };
   actionsOpen: boolean;
   editingProfile: boolean;
+  /** Someone challenged me to a game I haven't looked at yet (the dot on the Games tab). */
+  gamesDot: boolean;
+  setGamesDot: (on: boolean) => void;
   openTab: (tab: HomeTab, opts?: { focus?: boolean; query?: string }) => void;
   setActionsOpen: (open: boolean) => void;
   setEditingProfile: (open: boolean) => void;
@@ -22,12 +25,15 @@ export const useHome = create<HomeState>((set, get) => ({
   circle: { query: "", focus: false, key: 0 },
   actionsOpen: false,
   editingProfile: false,
+  gamesDot: false,
+  setGamesDot: (gamesDot) => set({ gamesDot }),
   openTab: (tab, opts = {}) => {
     const { circle, tab: current } = get();
     const fresh = tab === "circle" && (opts.focus || opts.query !== undefined || current !== "circle");
     set({
       tab,
       actionsOpen: false,
+      ...(tab === "games" ? { gamesDot: false } : {}),
       ...(fresh ? { circle: { query: opts.query ?? "", focus: !!opts.focus, key: circle.key + 1 } } : {}),
     });
   },

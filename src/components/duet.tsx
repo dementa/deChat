@@ -8,6 +8,7 @@ import { useDuetPlayer, useHome } from "./stores";
 import { onServerEvent, useChat, useChatStore } from "./chat-store";
 import { getYt, setYtScreen, setYtVisible, type YtMedia } from "./youtube";
 import { Avatar } from "./avatar";
+import { RaceInviteBanner } from "./race-page";
 import { CloseIcon, HeadphonesIcon, PauseFilledIcon, PlayFilledIcon, TvIcon } from "./icons";
 import { clock } from "@/lib/format";
 import type { Duet, DuetKind } from "@/lib/types";
@@ -519,6 +520,7 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
       {children}
       <DuetMini />
       <DuetInviteBanner />
+      <RaceInviteBanner />
     </DuetContext.Provider>
   );
 }
@@ -633,7 +635,7 @@ export function DuetStatus({
   onOpen: () => void;
 }) {
   const { me, duets } = useChat();
-  const { joined, needsTap, toggle, join } = useDuet();
+  const { joined, needsTap, toggle, join, leave } = useDuet();
   const { time } = useDuetClock();
   const duet = duets[conversationId];
   if (!duet) return null;
@@ -673,6 +675,16 @@ export function DuetStatus({
           {mine ? ` · ${clock(time)}` : ` · ${duet.startedBy === me.id ? "you" : first} picked`}
         </span>
       </button>
+      {mine && (
+        <button
+          onClick={leave}
+          aria-label="Stop playing on this device"
+          title="Stop"
+          className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/15 text-white ring-1 ring-white/20 transition hover:bg-white/25 active:scale-90"
+        >
+          <CloseIcon className="h-3 w-3" />
+        </button>
+      )}
     </div>
   );
 }
@@ -682,7 +694,7 @@ export function DuetStatus({
 /* ------------------------------------------------------------------ */
 
 function DuetMini() {
-  const { joined, needsTap, toggle } = useDuet();
+  const { joined, needsTap, toggle, leave } = useDuet();
   const duet = useChatStore((s) => (joined ? s.duets[joined] : null));
   // Step aside while the + menu or a sheet is open, instead of floating on top of it.
   const covered = useHome((s) => s.actionsOpen || s.editingProfile);
@@ -703,6 +715,13 @@ function DuetMini() {
         <Icon className={`h-3.5 w-3.5 shrink-0 ${playing ? "animate-pulse" : ""}`} />
         <span className="truncate">{duet.title}</span>
       </Link>
+      <button
+        onClick={leave}
+        aria-label="Stop playing on this device"
+        className="-mr-1.5 ml-1 grid h-7 w-7 shrink-0 place-items-center rounded-full text-white/70 transition hover:bg-white/10 active:scale-90"
+      >
+        <CloseIcon className="h-3.5 w-3.5" />
+      </button>
     </div>
   );
 }
@@ -730,7 +749,7 @@ export function DuetChatLine({ conversationId, other }: { conversationId: string
       : "Duet";
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
-      <span className={`flex min-w-0 flex-1 items-center gap-1 truncate text-[12.5px] ${theyreIn && !mine ? "font-medium text-[#c9bcf5]" : "text-white/60"}`}>
+      <span className={`flex min-w-0 flex-1 items-center gap-1 truncate text-[12.5px] ${theyreIn && !mine ? "font-medium text-[var(--accent-soft)]" : "text-white/60"}`}>
         <Icon className={`h-3.5 w-3.5 shrink-0 ${duet.playing ? "animate-pulse" : ""}`} />
         <span className="truncate">
           {label} · {duet.title}

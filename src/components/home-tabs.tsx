@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Avatar } from "./avatar";
 import { useChat } from "./chat-store";
 import { useDuet } from "./duet";
@@ -10,6 +10,7 @@ import { AccountSheet, useAccount } from "./account-sheet";
 import {
   ChatPlusIcon,
   DownloadIcon,
+  GamepadIcon,
   HeadphonesIcon,
   HomeIcon,
   LogoutIcon,
@@ -26,6 +27,7 @@ import { BellIcon, enablePush, turnOffPush, usePushState } from "./notifications
 import { EditProfile } from "./profile-editor";
 import { useHome, type HomeTab } from "./stores";
 import { useKeyboardOpen } from "./use-keyboard";
+import { THEMES, currentTheme, setTheme, subscribeTheme, type ThemeId } from "@/lib/themes";
 
 
 /** Space to leave under scrolling lists so the floating bar never covers the last row. */
@@ -72,6 +74,7 @@ export function TabBar({ onSearch }: { onSearch: () => void }) {
   const { push, toggle: togglePush } = usePushToggle();
   const [toast, setToast] = useState("");
   const editing = useHome((s) => s.editingProfile);
+  const gamesDot = useHome((s) => s.gamesDot);
   const setEditing = useHome((s) => s.setEditingProfile);
 
   useEffect(() => {
@@ -91,6 +94,7 @@ export function TabBar({ onSearch }: { onSearch: () => void }) {
     { id: "chats", label: "Chats", Icon: HomeIcon },
     { id: "circle", label: "Circle", Icon: UsersIcon, dot: circle.incoming.length > 0 },
     { id: "duets", label: "Duets", Icon: HeadphonesIcon, dot: duetWaiting },
+    { id: "games", label: "Games", Icon: GamepadIcon, dot: gamesDot },
     { id: "me", label: "Me", Icon: UserIcon },
   ];
 
@@ -98,6 +102,7 @@ export function TabBar({ onSearch }: { onSearch: () => void }) {
     { label: "New chat", Icon: ChatPlusIcon, run: () => openTab("circle", { focus: true }) },
     { label: "Search", Icon: SearchIcon, run: onSearch },
     { label: "Duet", Icon: HeadphonesIcon, run: () => openTab("duets") },
+    { label: "Games", Icon: GamepadIcon, run: () => openTab("games") },
     {
       label: "Invite",
       Icon: ShareIcon,
@@ -314,7 +319,7 @@ export function DuetsTab() {
                         </span>
                       </button>
                       {mine ? (
-                        <span className="shrink-0 text-[12px] font-medium text-[#b9aaf0]">
+                        <span className="shrink-0 text-[12px] font-medium text-[var(--accent)]">
                           {d.playing ? (d.kind !== "audio" ? "Watching" : "Listening") : "Paused"}
                         </span>
                       ) : (
@@ -376,6 +381,7 @@ export function MeTab() {
   const canInstall = useCanInstall();
   const { push, toggle: togglePush } = usePushToggle();
   const [copied, setCopied] = useState(false);
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme, () => "lavender" as ThemeId);
 
   const row = "flex w-full items-center gap-3 px-4 py-3.5 text-left text-[14.5px] transition hover:bg-white/[0.04] disabled:opacity-60";
 
@@ -403,7 +409,7 @@ export function MeTab() {
           <button onClick={() => setAccountOpen(true)} className={`${row} border-b border-white/[0.06]`}>
             <span className="grid h-5 w-5 place-items-center text-[15px] text-white/70">☎</span>
             <span className="flex-1">Phone & email</span>
-            <span className={`text-[12px] ${account && !account.phone ? "font-medium text-[#c9bcf5]" : "text-white/45"}`}>
+            <span className={`text-[12px] ${account && !account.phone ? "font-medium text-[var(--accent-soft)]" : "text-white/45"}`}>
               {!account ? "" : account.phone ? "Verified ✓" : "Add phone"}
             </span>
           </button>
@@ -425,7 +431,7 @@ export function MeTab() {
             <button onClick={togglePush} disabled={push === "denied"} className={`${row} border-t border-white/[0.06]`}>
               <BellIcon className="h-5 w-5 text-white/70" />
               <span className="flex-1">Notifications</span>
-              <span className={`text-[12px] ${push === "granted" ? "text-[#b9aaf0]" : "text-white/45"}`}>
+              <span className={`text-[12px] ${push === "granted" ? "text-[var(--accent)]" : "text-white/45"}`}>
                 {push === "granted" ? "On" : push === "denied" ? "Blocked in settings" : "Off"}
               </span>
             </button>
@@ -437,6 +443,26 @@ export function MeTab() {
             </button>
           )}
         </div>
+        <section className="mt-4 rounded-2xl bg-white/[0.05] px-4 py-3.5 ring-1 ring-white/10" aria-label="Colors">
+          <div className="flex items-center justify-between">
+            <span className="text-[14.5px]">Colors</span>
+            <span className="text-[12px] text-white/45">{THEMES.find((t) => t.id === theme)?.label}</span>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-3">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTheme(t.id)}
+                aria-label={`${t.label} colors`}
+                aria-pressed={theme === t.id}
+                className={`h-10 w-10 rounded-full transition active:scale-90 ${
+                  theme === t.id ? "ring-2 ring-white ring-offset-2 ring-offset-[#0d0d0f]" : "ring-1 ring-white/15"
+                }`}
+                style={{ background: `linear-gradient(135deg, ${t.swatch[0]}, ${t.swatch[1]})` }}
+              />
+            ))}
+          </div>
+        </section>
         <div className="mt-4 overflow-hidden rounded-2xl bg-white/[0.05] ring-1 ring-white/10">
           <button onClick={logout} className={`${row} text-red-300`}>
             <LogoutIcon className="h-5 w-5" />

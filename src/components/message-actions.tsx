@@ -182,9 +182,9 @@ export function QuoteBlock({ quote, name, onJump }: { quote: ReplyQuote; name: s
     <button
       type="button"
       onClick={onJump}
-      className="mb-1 block w-full min-w-[120px] rounded-[8px] border-l-[3px] border-[#b9aaf0] bg-black/20 px-2 py-1 text-left transition hover:bg-black/30"
+      className="mb-1 block w-full min-w-[120px] rounded-[8px] border-l-[3px] border-[var(--accent)] bg-black/20 px-2 py-1 text-left transition hover:bg-black/30"
     >
-      <span className="block truncate text-[11px] font-semibold text-[#d2c7fa]">{name}</span>
+      <span className="block truncate text-[11px] font-semibold text-[var(--accent-soft)]">{name}</span>
       <span className="line-clamp-2 block whitespace-pre-wrap break-words text-[12px] leading-[1.3] text-white/75">
         {quote.text || attachmentLabel(quote.fileType)}
       </span>
@@ -199,9 +199,9 @@ export function ContextBar({ context, name, onCancel }: { context: NonNullable<C
   const m = context.message;
   return (
     <div className="mx-auto mb-2 flex max-w-3xl items-center gap-2.5 rounded-2xl bg-[#18181b]/90 py-2 pl-3 pr-1.5 ring-1 ring-white/10 animate-[pop-in_140ms_ease-out]">
-      <span className="h-8 w-[3px] shrink-0 rounded-full bg-[#b9aaf0]" />
+      <span className="h-8 w-[3px] shrink-0 rounded-full bg-[var(--accent)]" />
       <span className="min-w-0 flex-1">
-        <span className="block text-[11.5px] font-semibold text-[#d2c7fa]">
+        <span className="block text-[11.5px] font-semibold text-[var(--accent-soft)]">
           {context.kind === "edit" ? "Editing message" : `Replying to ${name}`}
         </span>
         <span className="block truncate text-[12px] text-white/65">{m.text || attachmentLabel(m.file?.type ?? null)}</span>

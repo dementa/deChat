@@ -20,7 +20,8 @@ export type DuetAction =
   | { action: "ended"; fileId: string }
   | { action: "play" | "pause" | "seek"; position: number }
   | { action: "listen"; here: boolean }
-  | { action: "stop" };
+  | { action: "stop" }
+  | { action: "forget"; fileId: string };
 
 type ChatState = {
   me: User;
@@ -295,6 +296,23 @@ export const useChatStore = create<ChatState>()((set, get) => {
     },
 
     duetAction: async (conversationId, body) => {
+      if (body.action === "forget") {
+        // Optimistic: the row disappears at once; the server sends back the list as it is now.
+        set((s) => ({
+          duetLibrary: { ...s.duetLibrary, [conversationId]: s.duetLibrary[conversationId]?.filter((m) => m.fileId !== body.fileId) },
+        }));
+        try {
+          const res = await api<{ library: DuetMedia[] }>(`/api/conversations/${conversationId}/duet`, {
+            method: "POST",
+            body: JSON.stringify(body),
+          });
+          set((s) => ({ duetLibrary: { ...s.duetLibrary, [conversationId]: res.library } }));
+        } catch (e) {
+          get().loadDuet(conversationId).catch(() => {});
+          throw e;
+        }
+        return;
+      }
       if (body.action === "play" || body.action === "pause" || body.action === "seek") {
         // Optimistic: move my player right away; the server's echo confirms it.
         const position = body.position;

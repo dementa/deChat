@@ -100,7 +100,7 @@ export function AccountSheet({
             <div className="flex items-center gap-3 rounded-2xl bg-white/[0.05] px-4 py-3 ring-1 ring-white/10">
               <span className="flex-1">
                 <span className="block text-[15px] font-medium">{maskPhone(account.phone)}</span>
-                <span className="block text-[12px] text-[#b9aaf0]">Verified ✓</span>
+                <span className="block text-[12px] text-[var(--accent)]">Verified ✓</span>
               </span>
               <button onClick={() => setAddingPhone(true)} className="text-[12.5px] text-white/70 hover:text-white">
                 Change
@@ -147,7 +147,7 @@ export function AccountSheet({
           </button>
         </form>
 
-        {msg && <p className={`mt-4 text-center text-[13px] ${msg.ok ? "text-[#c9bcf5]" : "text-red-300"}`}>{msg.text}</p>}
+        {msg && <p className={`mt-4 text-center text-[13px] ${msg.ok ? "text-[var(--accent-soft)]" : "text-red-300"}`}>{msg.text}</p>}
       </div>
     </div>
   );

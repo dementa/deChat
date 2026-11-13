@@ -296,7 +296,7 @@ export function EditProfile({ onClose }: { onClose: () => void }) {
                 <CameraIcon className="h-4 w-4" />
               </span>
             </button>
-            <button onClick={() => (me.avatar ? setPhotoMenu((m) => !m) : choosePhoto())} className="mt-2.5 text-[13px] font-medium text-[#b9aaf0]">
+            <button onClick={() => (me.avatar ? setPhotoMenu((m) => !m) : choosePhoto())} className="mt-2.5 text-[13px] font-medium text-[var(--accent)]">
               {me.avatar ? "Change photo" : "Add a photo"}
             </button>
             {photoMenu && (
@@ -346,6 +346,7 @@ export function EditProfile({ onClose }: { onClose: () => void }) {
                 autoComplete="name"
                 className="mt-1 h-12 w-full rounded-2xl bg-white/[0.06] px-4 text-[15px] ring-1 ring-white/10 focus:outline-none focus:ring-white/30"
               />
+              <span className="mt-1 block px-1 text-[11.5px] text-white/40">Emoji welcome 🦋</span>
             </label>
             <label className="block">
               <span className="px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Username</span>

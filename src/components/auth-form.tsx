@@ -176,7 +176,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
                 e.preventDefault();
                 router.push(`${isSignup ? "/login" : "/signup"}${inviteQuery()}`);
               }}
-              className="font-medium text-[#b9aaf0] hover:underline">
+              className="font-medium text-[var(--accent)] hover:underline">
               {isSignup ? "Log in" : "Create an account"}
             </Link>
           </p>
