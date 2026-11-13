@@ -1,0 +1,47 @@
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
+import type { NextRequest } from "next/server";
+import { isMember } from "@/server/chat";
+import { filePath, getFile, isInline } from "@/server/files";
+import { error, withUser } from "@/server/http";
+
+/** Serve an attachment to members of its chat. Supports Range so video can seek. */
+export async function GET(req: NextRequest, ctx: RouteContext<"/api/files/[id]">) {
+  const { id } = await ctx.params;
+  return withUser((user) => {
+    const file = getFile(id);
+    if (!file || !isMember(user.id, file.conversation_id)) return error("File not found", 404);
+
+    const download = req.nextUrl.searchParams.has("download") || !isInline(file.type);
+    const headers = new Headers({
+      "Content-Type": isInline(file.type) ? file.type : "application/octet-stream",
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    });
+
+    let start = 0;
+    let end = file.size - 1;
+    let status = 200;
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") ?? "");
+    if (range && (range[1] || range[2])) {
+      if (range[1]) {
+        start = Number(range[1]);
+        if (range[2]) end = Math.min(Number(range[2]), end);
+      } else {
+        start = Math.max(0, file.size - Number(range[2]));
+      }
+      if (start > end || start >= file.size) {
+        return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${file.size}` } });
+      }
+      status = 206;
+      headers.set("Content-Range", `bytes ${start}-${end}/${file.size}`);
+    }
+    headers.set("Content-Length", String(end - start + 1));
+
+    const stream = createReadStream(filePath(file.id), { start, end });
+    return new Response(Readable.toWeb(stream) as ReadableStream, { status, headers });
+  });
+}

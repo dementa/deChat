@@ -1,0 +1,138 @@
+export type User = {
+  id: string;
+  username: string;
+  name: string;
+  /** Profile photo version (served at /api/avatars/<id>?v=<avatar>); null/absent = initials. */
+  avatar?: number | null;
+};
+
+export type FileMeta = {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  width?: number | null;
+  height?: number | null;
+  /** Seconds (audio/video). */
+  duration?: number | null;
+  /** Voice notes: loudness peaks 0–100 for the waveform. */
+  waveform?: number[] | null;
+};
+
+export type Message = {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  text: string;
+  createdAt: number;
+  file?: FileMeta | null;
+  /** The message this one answers (a short quote of it). */
+  replyTo?: ReplyQuote | null;
+  /** When the sender last edited the text, if ever. */
+  editedAt?: number | null;
+  /** Client-only: set while an optimistic send is in flight or failed. */
+  status?: "sending" | "failed";
+  /** Client-only: local preview URL and upload progress (0–1) for an attachment being sent. */
+  localUrl?: string;
+  progress?: number;
+};
+
+/** Enough of a replied-to message to quote it above the reply. */
+export type ReplyQuote = { id: string; senderId: string; text: string; fileType: string | null };
+
+/** How long after sending a message its text can still be edited. */
+export const EDIT_WINDOW_MS = 24 * 3600_000;
+
+export type ConversationSummary = {
+  id: string;
+  other: User;
+  lastMessage: Message | null;
+  lastMessageAt: number;
+  unread: number;
+  otherLastReadAt: number;
+};
+
+/** "youtube": a YouTube video played in YouTube's embedded player; its `fileId` is the YouTube video id. */
+export type DuetKind = "audio" | "video" | "youtube";
+
+/** A song or video waiting its turn in a Duet. */
+export type QueuedSong = { id: string; fileId: string; title: string; duration: number | null; kind: DuetKind; addedBy: string };
+
+/** Duet: two people listening to (or watching) the same file in a chat, in sync. */
+export type Duet = {
+  /** The uploaded audio/video file, served at /api/files/<fileId>. */
+  fileId: string;
+  title: string;
+  kind: DuetKind;
+  /** Seconds, if known. */
+  duration: number | null;
+  startedBy: string;
+  playing: boolean;
+  /** Seconds into the song at `updatedAt`. */
+  position: number;
+  /** Server clock (ms) when `position` was true. */
+  updatedAt: number;
+  /** Who made the last play/pause/seek. */
+  by: string;
+  /** Bumps on every change, so stale updates are ignored. */
+  rev: number;
+  /** User ids listening right now. */
+  listeners: string[];
+  /** Up next, in order. */
+  queue: QueuedSong[];
+};
+
+/** A song or video played (or queued) in a chat's Duet before. */
+export type DuetMedia = { fileId: string; title: string; kind: DuetKind; duration: number | null; addedBy: string; at: number };
+
+export const DUET_REACTIONS = ["❤️", "🔥", "😂", "😭", "🕺", "👏"] as const;
+
+/** Chat messages that log a voice call start with this. */
+export const CALL_PREFIX = "📞 ";
+
+export type CallEnd = "hangup" | "declined" | "missed" | "busy" | "failed" | "cancelled";
+
+/** Call setup messages relayed between the two phones (WebRTC signaling). */
+export type CallSignal =
+  | { kind: "invite"; callId: string; conversationId: string; from: User; sdp: string }
+  | { kind: "ringing"; callId: string }
+  | { kind: "answer"; callId: string; sdp: string }
+  /** Mid-call reconnect after a network change (ICE restart). */
+  | { kind: "reoffer" | "reanswer"; callId: string; sdp: string }
+  | { kind: "ice"; callId: string; candidate: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null } }
+  | { kind: "end"; callId: string; reason: CallEnd };
+
+export type ServerEvent =
+  | { type: "hello"; online: string[] }
+  | { type: "presence"; userId: string; online: boolean }
+  | { type: "message"; message: Message }
+  | { type: "messageEdited"; message: Message }
+  | { type: "conversation"; conversation: ConversationSummary }
+  | { type: "typing"; conversationId: string; userId: string }
+  | { type: "read"; conversationId: string; userId: string; at: number }
+  | { type: "circle" }
+  | { type: "user"; user: User }
+  | { type: "call"; signal: CallSignal }
+  | { type: "duet"; conversationId: string; duet: Duet | null; serverNow: number }
+  | { type: "duetLibrary"; conversationId: string }
+  /** Someone started a Duet, or is calling you in to one you haven't joined. */
+  | { type: "duetInvite"; conversationId: string; from: string; title: string; kind: DuetKind }
+  | { type: "duetReaction"; conversationId: string; userId: string; emoji: string; id: string };
+
+/** How someone relates to me: in my circle, a request either way, or a stranger. */
+export type Relation = "circle" | "incoming" | "outgoing" | "none";
+export type Person = User & { relation: Relation };
+export type Circle = { circle: User[]; incoming: User[]; outgoing: User[] };
+
+export const LIMITS = {
+  username: /^[a-z0-9_.]{3,20}$/i,
+  nameMax: 40,
+  passwordMin: 8,
+  passwordMax: 200,
+  messageMax: 4000,
+  avatarMax: 3 * 1024 * 1024,
+  fileMax: 25 * 1024 * 1024,
+  /** Songs and videos uploaded for a Duet. */
+  duetMax: 2 * 1024 * 1024 * 1024,
+  voiceMaxSeconds: 5 * 60,
+};

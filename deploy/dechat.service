@@ -1,0 +1,31 @@
+[Unit]
+Description=deChat (Next.js chat app)
+After=network.target
+
+[Service]
+Type=simple
+User=dechat
+Group=dechat
+WorkingDirectory=/srv/dechat/current
+ExecStart=/usr/bin/node server.js
+Environment=NODE_ENV=production
+Environment=PORT=3003
+Environment=HOSTNAME=127.0.0.1
+Environment=DECHAT_DATA_DIR=/srv/dechat/data
+Environment=NODE_OPTIONS=--max-old-space-size=256
+# Optional extra settings/secrets as KEY=value lines (file may not exist)
+EnvironmentFile=-/srv/dechat/env
+Restart=always
+RestartSec=3
+# Keep it from crowding out the other apps on this box
+MemoryMax=400M
+
+# Hardening: read-only system, writable data dir only
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/dechat/data
+
+[Install]
+WantedBy=multi-user.target

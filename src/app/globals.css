@@ -1,26 +1,116 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* App-like shell: the page itself never scrolls, bounces or zooms — only inner panes scroll. */
+html,
+body {
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: pan-x pan-y; /* no pinch-zoom */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  position: fixed;
+  inset: 0;
+  color: #fff;
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Text you'd want to copy stays selectable. */
+input,
+textarea,
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button,
+a {
+  touch-action: manipulation; /* no double-tap zoom delay */
+}
+
+img {
+  -webkit-user-drag: none;
+}
+
+/* iOS zooms into any field under 16px when focused — keep fields at 16px on touch screens. */
+@media (pointer: coarse), (max-width: 1023px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* Teal → lavender wash behind the home header */
+.gradient-home {
+  background:
+    radial-gradient(90% 70% at 0% 0%, #7eb3ad 0%, transparent 60%),
+    radial-gradient(80% 90% at 100% 20%, #a796dc 0%, transparent 65%),
+    radial-gradient(70% 60% at 20% 100%, #93a9c4 0%, transparent 70%),
+    linear-gradient(160deg, #88a9b0 0%, #9c9bcb 55%, #a3a0c6 100%);
+}
+
+/* Gray → lavender → teal wash behind the conversation */
+.gradient-chat {
+  background:
+    radial-gradient(90% 40% at 50% 0%, #8c9099 0%, transparent 100%),
+    radial-gradient(90% 50% at 85% 55%, #a395d3 0%, transparent 75%),
+    radial-gradient(90% 45% at 0% 100%, #7fb5ae 0%, transparent 80%),
+    linear-gradient(180deg, #8f939c 0%, #9d97c4 55%, #8eaab4 100%);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes sheet-up {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Duet reactions float up over the player. */
+@keyframes float-up {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
+  12% { opacity: 1; transform: translate(calc(var(--sway) * 0.3), -24px) scale(1.15); }
+  100% { opacity: 0; transform: translate(var(--sway), var(--rise, -260px)) scale(1); }
+}
+
+@keyframes sheet-down {
+  from { opacity: 0; transform: translateY(-24px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* A message you jumped to from a reply quote. */
+@keyframes msg-flash {
+  0%, 30% { background-color: rgb(185 170 240 / 0.28); }
+  100% { background-color: transparent; }
+}
+.msg-flash {
+  animation: msg-flash 1.5s ease-out;
+  border-radius: 14px;
 }

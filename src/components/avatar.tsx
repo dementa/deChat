@@ -1,0 +1,79 @@
+"use client";
+
+import { useState } from "react";
+import type { User } from "@/lib/types";
+
+// Tones pulled from the design's teal → lavender gradient.
+const TONES = [
+  ["#7eb3ad", "#5d8f8a"],
+  ["#a796dc", "#7c6bb8"],
+  ["#93a9c4", "#6c84a3"],
+  ["#c49bc8", "#9a6fa0"],
+  ["#8fb89a", "#648f70"],
+  ["#d0a58e", "#a7795f"],
+  ["#9c9bcb", "#706fa6"],
+];
+
+function hash(s: string) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+
+export function initials(name: string) {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
+
+export function Avatar({
+  user,
+  size,
+  online,
+  ring = "border-black",
+  className = "",
+}: {
+  user: Pick<User, "id" | "name" | "avatar">;
+  size: number;
+  /** Show the green presence dot when true. */
+  online?: boolean;
+  /** Border colour of the presence dot, to match the background. */
+  ring?: string;
+  className?: string;
+}) {
+  const [from, to] = TONES[hash(user.id) % TONES.length];
+  // Remember which photo failed to load, so a new upload is tried again.
+  const [broken, setBroken] = useState<number | null>(null);
+  const photo = user.avatar && broken !== user.avatar ? `/api/avatars/${user.id}?v=${user.avatar}` : null;
+  return (
+    <span className={`relative inline-block shrink-0 ${className}`} style={{ width: size, height: size }}>
+      {photo ? (
+        // eslint-disable-next-line @next/next/no-img-element -- small authed image, already sized
+        <img
+          src={photo}
+          alt=""
+          width={size}
+          height={size}
+          draggable={false}
+          onError={() => setBroken(user.avatar ?? null)}
+          className="h-full w-full select-none rounded-full object-cover"
+          style={{ background: `linear-gradient(135deg, ${from}, ${to})` }}
+        />
+      ) : (
+        <span
+          className="grid h-full w-full select-none place-items-center rounded-full font-semibold text-white"
+          style={{ background: `linear-gradient(135deg, ${from}, ${to})`, fontSize: size * 0.36 }}
+          aria-hidden
+        >
+          {initials(user.name)}
+        </span>
+      )}
+      {online && (
+        <span
+          className={`absolute bottom-0 left-0 rounded-full border-2 bg-[#3ddc68] ${ring}`}
+          style={{ width: Math.max(10, size * 0.24), height: Math.max(10, size * 0.24) }}
+          aria-label="Online"
+        />
+      )}
+    </span>
+  );
+}
