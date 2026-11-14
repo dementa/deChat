@@ -17,7 +17,7 @@ const GAMES = [
     name: "Trap Race",
     tagline: "First to the door wins. The level fights back.",
     emoji: "🏁",
-    art: "linear-gradient(135deg, var(--a), var(--b))",
+    art: "linear-gradient(160deg, #fdb757 0 55%, #9a6a05 55%)",
     path: (conversationId: string) => `/c/${conversationId}/race`,
   },
 ] as const;

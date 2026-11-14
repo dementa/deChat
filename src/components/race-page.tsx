@@ -7,27 +7,13 @@ import { Avatar } from "./avatar";
 import { api, onServerEvent, useChat, useChatStore } from "./chat-store";
 import { ArrowLeft, CloseIcon } from "./icons";
 import { useHome } from "./stores";
-import { HEIGHT, LEVELS, RaceWorld, WIDTH, type Colors, type Ghost, type Input } from "@/lib/race-engine";
+import { HEIGHT, LEVELS, PALETTE, RaceWorld, WIDTH, type Ghost, type Input } from "@/lib/race-engine";
 import type { Race } from "@/lib/types";
 
 const STEP = 1 / 120;
 const POS_EVERY_MS = 70;
 
 type Phase = "practice" | "countdown" | "racing" | "done";
-
-function readColors(): Colors {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
-  return {
-    bg: "#101116",
-    block: v("--b", "#a796dc"),
-    blockEdge: v("--accent-soft", "#d2c7fa"),
-    accent: v("--accent", "#b9aaf0"),
-    danger: "#ff5a6e",
-    me: "#ffffff",
-    ghost: v("--a", "#7eb3ad"),
-  };
-}
 
 const post = (id: string, body: object, keepalive = false) =>
   api<{ race: Race | null; serverNow: number }>(`/api/conversations/${id}/race`, {
@@ -71,10 +57,13 @@ export function RacePage({ id }: { id: string }) {
     race?.state === "running" ? (now < startAt ? "countdown" : "racing") : race?.state === "done" ? "done" : "practice";
   const phaseRef = useRef(phase);
   const firstRef = useRef(first);
+  const togetherRef = useRef(false);
   useLayoutEffect(() => {
     raceRef.current = race;
     phaseRef.current = phase;
     firstRef.current = first;
+    // Both of us on this screen: we see each other, even while practising.
+    togetherRef.current = theyreHere && !!race?.present.includes(me.id);
   });
   const level = LEVELS[(race?.level ?? 0) % LEVELS.length];
 
@@ -130,6 +119,16 @@ export function RacePage({ id }: { id: string }) {
       .catch((e) => setError(e instanceof Error ? e.message : "Couldn't send the challenge"));
   }, [wantsChallenge, loaded, other, myReady, race?.state, id, router]);
 
+  // A match appeared (or a new round) while I'm already on this screen: I'm here.
+  const meHere = !!race?.present.includes(me.id);
+  const hasRace = !!race;
+  useEffect(() => {
+    if (!loaded || !hasRace || meHere) return;
+    post(id, { action: "here" })
+      .then((r) => setRace(r.race))
+      .catch(() => {});
+  }, [loaded, hasRace, meHere, id]);
+
   // A clock for the countdown and the race timer.
   useEffect(() => {
     if (phase !== "countdown" && phase !== "racing") return;
@@ -178,9 +177,7 @@ export function RacePage({ id }: { id: string }) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     el.width = WIDTH * dpr;
     el.height = HEIGHT * dpr;
-    let colors = readColors();
-    const recolor = new MutationObserver(() => (colors = readColors()));
-    recolor.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const colors = PALETTE;
 
     let raf = 0;
     let last = performance.now();
@@ -223,10 +220,12 @@ export function RacePage({ id }: { id: string }) {
         g.x += (g.tx - g.x) * 0.35;
         g.y += (g.ty - g.y) * 0.35;
       }
+      const together = togetherRef.current;
+      if (!together && ph === "practice") ghost.current = null;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      w.draw(ctx, colors, g && ph !== "practice" ? { ...g, name: firstRef.current } : null);
+      w.draw(ctx, colors, ghost.current ? { ...ghost.current, name: firstRef.current } : null);
 
-      if (ph === "racing" && t - lastSent > POS_EVERY_MS) {
+      if ((ph === "racing" || (ph === "practice" && together)) && t - lastSent > POS_EVERY_MS) {
         lastSent = t;
         post(id, { action: "pos", p: [Math.round(w.x), Math.round(w.y), w.facing, w.dead ? 1 : 0] }).catch(() => {});
       }
@@ -234,7 +233,6 @@ export function RacePage({ id }: { id: string }) {
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
-      recolor.disconnect();
     };
   }, [id]);
 
@@ -250,50 +248,37 @@ export function RacePage({ id }: { id: string }) {
   const iWon = race?.winner === me.id;
   const score = race && other ? `${race.wins[me.id] ?? 0} – ${race.wins[other.id] ?? 0}` : null;
 
+  // What to say (and offer) before a round starts.
+  const lobby = !loaded
+    ? null
+    : !race || (!myReady && !theirReady)
+      ? { text: level.hint, button: { label: `Race ${first}`, run: () => act({ action: "ready" }), primary: true } }
+      : myReady && theirReady && !theyreHere
+        ? { text: `${first} accepted! Waiting for them to open the game…`, button: { label: `🔔 Call ${first}`, run: () => act({ action: "invite" }) } }
+        : myReady && !theirReady
+          ? { text: `Waiting for ${first}… practice meanwhile`, button: { label: "🔔 Nudge", run: () => act({ action: "invite" }) } }
+          : { text: `${first} challenged you!`, button: { label: "I'm ready", run: () => act({ action: "ready" }), primary: true }, hot: true };
+
+  const hudButton =
+    "grid h-10 w-10 place-items-center rounded-[12px] bg-black/45 text-white ring-1 ring-white/15 backdrop-blur-sm transition active:scale-90";
+
   return (
-    <div className="flex h-full flex-col bg-black text-white">
-      <div className="gradient-chat relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[30px] lg:mx-3 lg:my-3 lg:rounded-[28px]">
-        <header className="flex shrink-0 items-center gap-3 px-4 pb-2 pt-[max(env(safe-area-inset-top),16px)] lg:px-6 lg:pt-5">
-          <Link
-            href={`/c/${id}`}
-            aria-label="Back to chat"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#4a4d57]/70 ring-1 ring-white/15 backdrop-blur-md"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-[20px] font-semibold tracking-[-0.03em]">🏁 Trap Race</h1>
-            <p className="truncate text-[11.5px] text-white/70">
-              Level {(race?.level ?? 0) + 1} · {level.name}
-              {race ? ` · Round ${race.round}` : ""}
-            </p>
-          </div>
-          {other && (
-            <div className="flex shrink-0 items-center gap-2">
-              <Avatar user={me} size={28} className="rounded-full ring-2 ring-black/30" />
-              {score && <span className="text-[15px] font-semibold tabular-nums">{score}</span>}
-              <Avatar user={other} size={28} className="rounded-full ring-2 ring-black/30" />
-            </div>
-          )}
-        </header>
-
-        <div className="flex min-h-0 flex-1 flex-col items-center px-3 pb-3 lg:px-6">
-          <div
-            className="relative mx-auto overflow-hidden rounded-[18px] ring-1 ring-white/15"
-            style={{ aspectRatio: `${WIDTH} / ${HEIGHT}`, width: `min(100%, calc((100dvh - ${touch ? 330 : 250}px) * ${WIDTH / HEIGHT}))` }}
-          >
+    <div
+      className={
+        touch
+          ? "fixed inset-0 z-[70] select-none overflow-hidden bg-[#9a6a05] text-white"
+          : "flex h-full flex-col bg-black p-0 text-white lg:p-3"
+      }
+    >
+      <div className={`relative flex-1 overflow-hidden bg-[#9a6a05] ${touch ? "h-full" : "rounded-b-[30px] lg:rounded-[28px]"}`}>
+        {/* The level, as big as the screen allows */}
+        <div className="absolute inset-0 grid place-items-center" style={{ containerType: "size" }}>
+          <div className="relative" style={{ aspectRatio: `${WIDTH} / ${HEIGHT}`, width: `min(100cqw, calc(100cqh * ${WIDTH / HEIGHT}))` }}>
             <canvas ref={canvas} className="block h-full w-full touch-none" aria-label={`Trap Race level: ${level.name}`} />
-
-            {/* Top-left: deaths and timer */}
-            <div className="pointer-events-none absolute left-2.5 top-2 flex gap-2 text-[11px] font-semibold tabular-nums text-white/80">
-              <span className="rounded-full bg-black/45 px-2 py-0.5">💀 {deaths}</span>
-              {phase === "racing" && <span className="rounded-full bg-black/45 px-2 py-0.5">{(elapsed / 1000).toFixed(1)}s</span>}
-              {phase === "practice" && <span className="rounded-full bg-black/45 px-2 py-0.5">Practice</span>}
-            </div>
 
             {phase === "countdown" && (
               <div className="absolute inset-0 grid place-items-center bg-black/35">
-                <span key={count} className="text-[64px] font-bold animate-[pop-in_250ms_ease-out]">
+                <span key={count} className="text-[72px] font-bold animate-[pop-in_250ms_ease-out]">
                   {count}
                 </span>
               </div>
@@ -304,7 +289,7 @@ export function RacePage({ id }: { id: string }) {
               </div>
             )}
             {phase === "done" && race && (
-              <div className="absolute inset-0 grid place-items-center bg-black/55 p-4 text-center animate-[fade-in_200ms_ease-out]">
+              <div className="absolute inset-0 grid place-items-center bg-black/60 p-4 text-center animate-[fade-in_200ms_ease-out]">
                 <div>
                   <p className="text-[34px] font-bold tracking-[-0.03em]">{iWon ? "You win! 🏆" : `${first} wins`}</p>
                   <p className="mt-1 text-[13px] text-white/70">
@@ -325,85 +310,105 @@ export function RacePage({ id }: { id: string }) {
               </div>
             )}
           </div>
+        </div>
 
-          {/* Status / ready */}
-          <div className="mt-3 flex min-h-[44px] w-full max-w-xl flex-wrap items-center justify-center gap-2 text-center text-[13px]">
-            {!loaded ? null : phase === "practice" ? (
-              !race || (!myReady && !theirReady) ? (
-                <>
-                  <span className="text-white/70">{level.hint}</span>
-                  <button
-                    onClick={() => act({ action: "ready" })}
-                    disabled={!other}
-                    className="h-10 rounded-full bg-white px-5 text-[14px] font-semibold text-black transition active:scale-95 disabled:opacity-40"
-                  >
-                    Race {first}
-                  </button>
-                </>
-              ) : myReady && theirReady && !theyreHere ? (
-                <>
-                  <span className="text-white/75">{first} accepted! Waiting for them to open the game…</span>
-                  <button
-                    onClick={() => act({ action: "invite" })}
-                    className="h-9 rounded-full bg-white/15 px-4 text-[13px] font-semibold ring-1 ring-white/20 transition hover:bg-white/25"
-                  >
-                    🔔 Call {first}
-                  </button>
-                </>
-              ) : myReady && !theirReady ? (
-                <>
-                  <span className="text-white/75">Waiting for {first}… practice while you wait.</span>
-                  <button
-                    onClick={() => act({ action: "invite" })}
-                    className="h-9 rounded-full bg-white/15 px-4 text-[13px] font-semibold ring-1 ring-white/20 transition hover:bg-white/25"
-                  >
-                    🔔 Nudge
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="font-medium text-[var(--accent-soft)]">{first} challenged you!</span>
-                  <button
-                    onClick={() => act({ action: "ready" })}
-                    className="h-10 rounded-full bg-white px-5 text-[14px] font-semibold text-black transition active:scale-95"
-                  >
-                    I&apos;m ready
-                  </button>
-                </>
-              )
-            ) : phase === "countdown" ? (
-              <span className="text-white/75">Get ready… first to the door wins.</span>
-            ) : phase === "racing" ? (
-              <span className="text-white/75">Go go go! {first} is the see-through one.</span>
-            ) : null}
-            {error && <span className="w-full text-red-300">{error}</span>}
+        {/* HUD: exit + restart, level progress, score */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 px-[max(env(safe-area-inset-left),12px)] pt-[max(env(safe-area-inset-top),10px)] pr-[max(env(safe-area-inset-right),12px)]">
+          <div className="pointer-events-auto flex gap-2">
+            <Link href={`/c/${id}`} aria-label="Leave the game" className={hudButton}>
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+            <button
+              onClick={() => world.current?.respawn()}
+              disabled={phase === "countdown" || phase === "done"}
+              aria-label="Restart from the beginning"
+              className={`${hudButton} disabled:opacity-40`}
+            >
+              <RestartIcon className="h-5 w-5" />
+            </button>
           </div>
+          <div className="flex flex-col items-center gap-1.5">
+            <div className="flex gap-1.5" aria-label={`Level ${levelIndex + 1} of ${LEVELS.length}`}>
+              {LEVELS.map((l, i) => (
+                <span
+                  key={l.name}
+                  className={`h-3.5 w-3.5 rounded-[3px] ring-2 ${i <= levelIndex ? "bg-white ring-white" : "ring-white/45"}`}
+                />
+              ))}
+            </div>
+            <span className="text-[11px] font-semibold text-white/70">
+              {level.name}
+              {phase === "racing" ? ` · ${(elapsed / 1000).toFixed(1)}s` : phase === "practice" ? " · practice" : ""}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-full bg-black/45 py-1 pl-1 pr-2.5 text-[13px] font-semibold tabular-nums ring-1 ring-white/15">
+            <Avatar user={me} size={24} className="rounded-full" />
+            {score ?? "0 – 0"}
+            {other && <Avatar user={other} size={24} className="rounded-full" />}
+            <span className="ml-1 text-white/60">💀{deaths}</span>
+          </div>
+        </div>
 
-          {!touch && (
-            <p className="mt-1 text-[11.5px] text-white/45">← → or A D to run · ↑ W or Space to jump</p>
-          )}
+        {/* Lobby: challenge / accept / waiting, floating over the level */}
+        {phase === "practice" && lobby && (
+          <div className="absolute inset-x-0 top-[calc(max(env(safe-area-inset-top),10px)+56px)] flex justify-center px-3">
+            <div
+              className={`flex max-w-[92%] items-center gap-2.5 rounded-full py-1.5 pl-4 pr-1.5 text-[13px] ring-1 backdrop-blur-md ${
+                lobby.hot ? "bg-black/70 ring-[color-mix(in_oklab,var(--accent)_70%,transparent)]" : "bg-black/55 ring-white/15"
+              }`}
+            >
+              <span className={`truncate ${lobby.hot ? "font-semibold text-[var(--accent-soft)]" : "text-white/80"}`}>{lobby.text}</span>
+              <button
+                onClick={lobby.button.run}
+                disabled={!other}
+                className={`h-9 shrink-0 rounded-full px-4 text-[13px] font-semibold transition active:scale-95 disabled:opacity-40 ${
+                  lobby.button.primary ? "bg-white text-black" : "bg-white/15 ring-1 ring-white/20"
+                }`}
+              >
+                {lobby.button.label}
+              </button>
+            </div>
+          </div>
+        )}
+        {error && (
+          <p className="absolute inset-x-0 top-[calc(max(env(safe-area-inset-top),10px)+104px)] text-center text-[12.5px] text-red-300">{error}</p>
+        )}
 
-          {/* Touch controls */}
-          {touch && (
-            <div className="mt-auto flex w-full max-w-xl select-none items-end justify-between pb-[max(env(safe-area-inset-bottom),6px)] pt-2">
-              <div className="flex gap-3">
-                <Pad label="Left" onChange={(d) => (input.current.left = d)}>
-                  <ArrowLeft className="h-7 w-7" />
-                </Pad>
-                <Pad label="Right" onChange={(d) => (input.current.right = d)}>
-                  <ArrowLeft className="h-7 w-7 rotate-180" />
-                </Pad>
-              </div>
-              <Pad label="Jump" wide onChange={(d) => (input.current.jump = d)}>
-                <span className="text-[15px] font-bold">JUMP</span>
+        {/* Controls: on top of the game, like a handheld */}
+        {touch ? (
+          <>
+            <div className="absolute bottom-[max(env(safe-area-inset-bottom),14px)] left-[max(env(safe-area-inset-left),16px)] flex gap-3">
+              <Pad label="Left" onChange={(d) => (input.current.left = d)}>
+                <ArrowLeft className="h-7 w-7" />
+              </Pad>
+              <Pad label="Right" onChange={(d) => (input.current.right = d)}>
+                <ArrowLeft className="h-7 w-7 rotate-180" />
               </Pad>
             </div>
-          )}
-        </div>
+            <div className="absolute bottom-[max(env(safe-area-inset-bottom),14px)] right-[max(env(safe-area-inset-right),16px)]">
+              <Pad label="Jump" wide onChange={(d) => (input.current.jump = d)}>
+                <ArrowLeft className="h-7 w-7 rotate-90" />
+              </Pad>
+            </div>
+            <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11px] text-white/45 landscape:hidden">
+              Turn your phone sideways for a bigger view
+            </p>
+          </>
+        ) : (
+          <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11.5px] text-white/45">
+            ← → or A D to run · ↑ W or Space to jump
+          </p>
+        )}
       </div>
     </div>
   );
 }
+
+const RestartIcon = (p: React.SVGProps<SVGSVGElement>) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...p}>
+    <path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" />
+  </svg>
+);
 
 /** A hold-to-press button for touch screens (each finger tracked separately). */
 function Pad({ label, wide, onChange, children }: { label: string; wide?: boolean; onChange: (down: boolean) => void; children: React.ReactNode }) {
@@ -422,9 +427,9 @@ function Pad({ label, wide, onChange, children }: { label: string; wide?: boolea
       onPointerUp={() => set(false)}
       onPointerCancel={() => set(false)}
       onContextMenu={(e) => e.preventDefault()}
-      className={`grid h-[72px] touch-none place-items-center rounded-[22px] ring-1 ring-white/20 backdrop-blur-md transition-transform ${
-        wide ? "w-[110px]" : "w-[72px]"
-      } ${down ? "scale-95 bg-white/35" : "bg-white/15"}`}
+      className={`grid h-[68px] touch-none place-items-center rounded-[20px] text-white ring-2 transition-transform ${
+        wide ? "w-[96px]" : "w-[84px]"
+      } ${down ? "scale-95 bg-white/30 ring-white/80" : "bg-white/[0.07] ring-white/45"}`}
     >
       {children}
     </button>

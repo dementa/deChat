@@ -415,8 +415,8 @@ export class RaceWorld {
     ctx.fillStyle = c.accent;
     roundRect(ctx, ex, ey, e.w, e.h, 6);
     ctx.fill();
-    ctx.fillStyle = c.bg;
-    roundRect(ctx, ex + 5, ey + 6, e.w - 10, e.h - 6, 4);
+    ctx.fillStyle = c.door;
+    roundRect(ctx, ex + 4, ey + 4, e.w - 8, e.h - 4, 4);
     ctx.fill();
     ctx.fillStyle = c.accent;
     ctx.beginPath();
@@ -467,19 +467,19 @@ export class RaceWorld {
         ctx.fill();
       }
 
-    // The other racer, see-through.
+    // The other racer: their own colour, name tag above, a little see-through where you overlap.
     if (ghost && !ghost.dead) {
-      ctx.globalAlpha = 0.5;
+      ctx.globalAlpha = 0.9;
       runner(ctx, ghost.x, ghost.y, ghost.facing, c.ghost, c.bg, this.time);
       ctx.globalAlpha = 1;
-      ctx.font = "600 11px Inter, system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillStyle = c.ghost;
-      ctx.fillText(ghost.name, ghost.x + PW / 2, ghost.y - 7);
+      tag(ctx, ghost.name, ghost.x + PW / 2, ghost.y - 8, c.ghost, c.me);
     }
 
     // Me.
-    if (!this.dead) runner(ctx, this.x, this.y, this.facing, c.me, c.bg, this.time, this.grounded && this.vx !== 0);
+    if (!this.dead) {
+      runner(ctx, this.x, this.y, this.facing, c.me, c.bg, this.time, this.grounded && this.vx !== 0);
+      if (ghost && !ghost.dead) tag(ctx, "You", this.x + PW / 2, this.y - 8, c.me, c.bg);
+    }
     ctx.fillStyle = c.me;
     for (const p of this.particles) {
       ctx.globalAlpha = Math.max(0, p.life / 0.7);
@@ -489,7 +489,19 @@ export class RaceWorld {
   }
 }
 
-export type Colors = { bg: string; block: string; blockEdge: string; accent: string; danger: string; me: string; ghost: string };
+export type Colors = { bg: string; block: string; blockEdge: string; accent: string; door: string; danger: string; me: string; ghost: string };
+
+/** The game's own palette: sand-coloured open space inside dark gold rock. */
+export const PALETTE: Colors = {
+  bg: "#fdb757",
+  block: "#9a6a05",
+  blockEdge: "#9a6a05",
+  accent: "#7a5304",
+  door: "#cfcfcf",
+  danger: "#3b2603",
+  me: "#17110a",
+  ghost: "#ffffff",
+};
 export type Ghost = { x: number; y: number; facing: 1 | -1; dead: boolean; name: string };
 
 const inR = ([x0, y0, x1, y1]: R, x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
@@ -504,14 +516,26 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 
 function tile(ctx: CanvasRenderingContext2D, x: number, y: number, c: Colors, top = true) {
   ctx.fillStyle = c.block;
-  ctx.fillRect(x, y, TILE, TILE);
+  ctx.fillRect(x - 0.5, y - 0.5, TILE + 1, TILE + 1); // overlap a hair so no seams show between tiles
   if (top) {
     ctx.fillStyle = c.blockEdge;
     ctx.fillRect(x, y, TILE, 3);
   }
-  ctx.strokeStyle = "rgba(0,0,0,0.18)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
+}
+
+/** A small name pill above a runner. */
+function tag(ctx: CanvasRenderingContext2D, text: string, cx: number, bottom: number, color: string, ink: string) {
+  ctx.font = "700 10px Inter, system-ui, sans-serif";
+  const w = Math.ceil(ctx.measureText(text).width) + 10;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(cx - w / 2, bottom - 14, w, 14, 7);
+  ctx.fill();
+  ctx.fillStyle = ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, cx, bottom - 6.5);
+  ctx.textBaseline = "alphabetic";
 }
 
 function blockBox(ctx: CanvasRenderingContext2D, b: Box, c: Colors) {
