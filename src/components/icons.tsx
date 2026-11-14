@@ -67,6 +67,15 @@ export const CloseIcon = (p: P) => (
   </svg>
 );
 
+export const SmileIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" />
+    <circle cx="9" cy="9.75" r=".9" fill="currentColor" />
+    <circle cx="15" cy="9.75" r=".9" fill="currentColor" />
+  </svg>
+);
+
 export const GamepadIcon = (p: P) => (
   <svg {...base} {...p}>
     <path d="M7 7h10a5 5 0 0 1 4.9 6l-.7 3.4a2.6 2.6 0 0 1-4.4 1.3L14.5 15h-5l-2.3 2.7a2.6 2.6 0 0 1-4.4-1.3L2.1 13A5 5 0 0 1 7 7Z" />

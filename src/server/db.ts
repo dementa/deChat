@@ -159,6 +159,28 @@ function open() {
       throw err;
     }
   }
+  // Stickers and GIFs: uploaded once, sendable in any chat. Bytes at DATA_DIR/stickers/<id>.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS stickers (
+      id         TEXT PRIMARY KEY,
+      owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind       TEXT NOT NULL CHECK (kind IN ('sticker', 'gif')),
+      type       TEXT NOT NULL,
+      size       INTEGER NOT NULL,
+      width      INTEGER,
+      height     INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    -- Each person's own collection (what they made, added or saved from a chat).
+    CREATE TABLE IF NOT EXISTS my_stickers (
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      sticker_id TEXT NOT NULL REFERENCES stickers(id) ON DELETE CASCADE,
+      added_at   INTEGER NOT NULL,
+      PRIMARY KEY (user_id, sticker_id)
+    );
+  `);
+  // Migration: a message can be a sticker ("b:<name>" for the built-in pack, else a stickers.id).
+  if (!cols.some((c) => c.name === "sticker")) db.exec("ALTER TABLE messages ADD COLUMN sticker TEXT");
   return db;
 }
 

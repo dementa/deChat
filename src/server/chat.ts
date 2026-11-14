@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db, transaction } from "./db";
 import { parseWaveform } from "./files";
-import { EDIT_WINDOW_MS, type ConversationSummary, type FileMeta, type Message, type ReplyQuote } from "@/lib/types";
+import { builtinSticker, EDIT_WINDOW_MS, type ConversationSummary, type FileMeta, type Message, type ReplyQuote, type Sticker } from "@/lib/types";
 
 const SUMMARY_SQL = `
   SELECT c.id,
@@ -12,6 +12,7 @@ const SUMMARY_SQL = `
          lm.id AS lastId, lm.text AS lastText, lm.sender_id AS lastSenderId, lm.created_at AS lastCreatedAt,
          lf.id AS fId, lf.name AS fName, lf.type AS fType, lf.size AS fSize, lf.width AS fWidth, lf.height AS fHeight,
          lf.duration AS fDuration, lf.waveform AS fWaveform,
+         lm.sticker AS lastSticker, ls.kind AS lastStickerKind,
          (SELECT COUNT(*) FROM messages x
            WHERE x.conversation_id = c.id AND x.sender_id != me.user_id AND x.created_at > me.last_read_at) AS unread
     FROM members me
@@ -21,6 +22,7 @@ const SUMMARY_SQL = `
     LEFT JOIN messages lm ON lm.id = (
       SELECT id FROM messages WHERE conversation_id = c.id ORDER BY created_at DESC, id DESC LIMIT 1)
     LEFT JOIN files lf ON lf.id = lm.file_id
+    LEFT JOIN stickers ls ON ls.id = lm.sticker
    WHERE me.user_id = ?`;
 
 type SummaryRow = {
@@ -35,6 +37,8 @@ type SummaryRow = {
   lastText: string | null;
   lastSenderId: string | null;
   lastCreatedAt: number | null;
+  lastSticker: string | null;
+  lastStickerKind: "sticker" | "gif" | null;
   unread: number;
 } & FileCols;
 
@@ -78,6 +82,7 @@ function toSummary(r: SummaryRow): ConversationSummary {
           text: r.lastText!,
           createdAt: r.lastCreatedAt!,
           file: fileOf(r),
+          sticker: stickerOf(r.lastSticker, r.lastStickerKind, null, null),
         }
       : null,
   };
@@ -121,21 +126,42 @@ export function openDirectConversation(userId: string, otherId: string) {
 
 const MESSAGE_SQL = `
   SELECT m.id, m.conversation_id AS conversationId, m.sender_id AS senderId, m.text, m.created_at AS createdAt,
-         m.edited_at AS editedAt,
+         m.edited_at AS editedAt, m.sticker AS stickerId, st.kind AS sKind, st.width AS sWidth, st.height AS sHeight,
          f.id AS fId, f.name AS fName, f.type AS fType, f.size AS fSize, f.width AS fWidth, f.height AS fHeight,
          f.duration AS fDuration, f.waveform AS fWaveform,
-         r.id AS rId, r.sender_id AS rSender, r.text AS rText, rf.type AS rFileType
+         r.id AS rId, r.sender_id AS rSender,
+         CASE WHEN r.sticker IS NULL THEN r.text
+              WHEN rs.kind = 'gif' THEN '🎞️ GIF' ELSE '💗 Sticker' END AS rText,
+         rf.type AS rFileType
     FROM messages m
     LEFT JOIN files f ON f.id = m.file_id
+    LEFT JOIN stickers st ON st.id = m.sticker
     LEFT JOIN messages r ON r.id = m.reply_to
-    LEFT JOIN files rf ON rf.id = r.file_id`;
+    LEFT JOIN files rf ON rf.id = r.file_id
+    LEFT JOIN stickers rs ON rs.id = r.sticker`;
 
-type MessageRow = Omit<Message, "file" | "replyTo"> &
-  FileCols & { rId: string | null; rSender: string | null; rText: string | null; rFileType: string | null };
+type MessageRow = Omit<Message, "file" | "replyTo" | "sticker"> &
+  FileCols & {
+    rId: string | null;
+    rSender: string | null;
+    rText: string | null;
+    rFileType: string | null;
+    stickerId: string | null;
+    sKind: "sticker" | "gif" | null;
+    sWidth: number | null;
+    sHeight: number | null;
+  };
 
-function toMessage({ fId, fName, fType, fSize, fWidth, fHeight, fDuration, fWaveform, rId, rSender, rText, rFileType, ...m }: MessageRow): Message {
+function stickerOf(id: string | null, kind: "sticker" | "gif" | null, width: number | null, height: number | null): Sticker | null {
+  if (!id) return null;
+  if (id.startsWith("b:")) return builtinSticker(id.slice(2));
+  return kind ? { id, kind, url: `/api/stickers/${id}`, width, height } : null;
+}
+
+function toMessage({ fId, fName, fType, fSize, fWidth, fHeight, fDuration, fWaveform, rId, rSender, rText, rFileType, stickerId, sKind, sWidth, sHeight, ...m }: MessageRow): Message {
   return {
     ...m,
+    sticker: stickerOf(stickerId, sKind, sWidth, sHeight),
     editedAt: m.editedAt ?? null,
     file: fileOf({ fId, fName, fType, fSize, fWidth, fHeight, fDuration, fWaveform }),
     replyTo: rId ? { id: rId, senderId: rSender!, text: rText!.slice(0, 200), fileType: rFileType } : null,
@@ -159,11 +185,15 @@ function replyQuote(conversationId: string, replyTo: unknown): ReplyQuote | null
   if (typeof replyTo !== "string" || !UUID_RE.test(replyTo)) return null;
   const r = db
     .prepare(
-      `SELECT m.id, m.sender_id AS senderId, m.text, f.type AS fileType
-         FROM messages m LEFT JOIN files f ON f.id = m.file_id WHERE m.id = ? AND m.conversation_id = ?`,
+      `SELECT m.id, m.sender_id AS senderId, m.text, f.type AS fileType, m.sticker, st.kind AS stickerKind
+         FROM messages m LEFT JOIN files f ON f.id = m.file_id LEFT JOIN stickers st ON st.id = m.sticker
+        WHERE m.id = ? AND m.conversation_id = ?`,
     )
-    .get(replyTo, conversationId) as ReplyQuote | undefined;
-  return r ? { ...r, text: r.text.slice(0, 200) } : null;
+    .get(replyTo, conversationId) as (ReplyQuote & { sticker: string | null; stickerKind: string | null }) | undefined;
+  if (!r) return null;
+  const { sticker, stickerKind, ...q } = r;
+  const text = sticker ? (stickerKind === "gif" ? "🎞️ GIF" : "💗 Sticker") : q.text;
+  return { ...q, text: text.slice(0, 200) };
 }
 
 /** Change the text of my own message. Returns the updated message, or an error. */
@@ -187,6 +217,7 @@ export function createMessage(
   clientId?: unknown,
   file: FileMeta | null = null,
   replyTo?: unknown,
+  sticker: Sticker | null = null,
 ): Message {
   const quote = replyQuote(conversationId, replyTo);
   // Accept the client's id so optimistic messages reconcile without duplicates.
@@ -196,11 +227,11 @@ export function createMessage(
     const finalId = dupe ? randomUUID() : id;
     const now = Date.now();
     db.prepare(
-      "INSERT INTO messages (id, conversation_id, sender_id, text, created_at, file_id, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).run(finalId, conversationId, senderId, text, now, file?.id ?? null, quote?.id ?? null);
+      "INSERT INTO messages (id, conversation_id, sender_id, text, created_at, file_id, reply_to, sticker) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(finalId, conversationId, senderId, text, now, file?.id ?? null, quote?.id ?? null, sticker?.id ?? null);
     db.prepare("UPDATE conversations SET last_message_at = ? WHERE id = ?").run(now, conversationId);
     db.prepare("UPDATE members SET last_read_at = ? WHERE conversation_id = ? AND user_id = ?").run(now, conversationId, senderId);
-    return { id: finalId, conversationId, senderId, text, createdAt: now, file, replyTo: quote, editedAt: null };
+    return { id: finalId, conversationId, senderId, text, createdAt: now, file, sticker, replyTo: quote, editedAt: null };
   });
 }
 

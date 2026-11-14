@@ -26,10 +26,12 @@ import {
   PaperclipIcon,
   PhoneIcon,
   SendIcon,
+  SmileIcon,
   VideoIcon,
 } from "./icons";
 import { formatBytes, formatClock, formatDayLabel } from "@/lib/format";
-import { CALL_PREFIX, EDIT_WINDOW_MS, LIMITS, type Message } from "@/lib/types";
+import { CALL_PREFIX, EDIT_WINDOW_MS, LIMITS, type Message, type Sticker } from "@/lib/types";
+import { isSaved, StickerPicker, useStickers } from "./sticker-picker";
 import { ContextBar, jumpToMessage, MessageShell, QuoteBlock, type ComposerContext } from "./message-actions";
 
 export function ChatView({ id }: { id: string }) {
@@ -56,6 +58,7 @@ export function ChatView({ id }: { id: string }) {
     loadMessages,
     send,
     sendFile,
+    sendSticker,
     clearUploadError,
     retry,
     notifyTyping,
@@ -331,7 +334,7 @@ export function ChatView({ id }: { id: string }) {
                     nameOf={(userId) => (userId === me.id ? "You" : (other?.name.split(" ")[0] ?? ""))}
                     onReply={allowed && !m.status ? () => setContext({ kind: "reply", message: m }) : undefined}
                     onEdit={
-                      allowed && m.senderId === me.id && !m.status && now - m.createdAt < EDIT_WINDOW_MS
+                      allowed && m.senderId === me.id && !m.status && !m.sticker && now - m.createdAt < EDIT_WINDOW_MS
                         ? () => setContext({ kind: "edit", message: m })
                         : undefined
                     }
@@ -384,6 +387,11 @@ export function ChatView({ id }: { id: string }) {
             const reply = context?.kind === "reply" ? context.message : null;
             setContext(null);
             void sendFile(id, note.file, "", { duration: note.duration, waveform: note.waveform }, reply);
+          }}
+          onSticker={(st) => {
+            const reply = context?.kind === "reply" ? context.message : null;
+            setContext(null);
+            sendSticker(id, st, reply);
           }}
           onError={setNotice}
           disabled={!conversation}
@@ -488,6 +496,31 @@ function Bubble({
     ) : (
       bubble
     );
+
+  if (m.sticker) {
+    return (
+      <div
+        data-msg={m.id}
+        className={`flex flex-col ${mine ? "items-end" : "items-start"} ${grouped ? "mt-1.5" : "mt-4"} animate-[pop-in_200ms_ease-out]`}
+      >
+        {shell(
+          <div className={m.status === "failed" ? "rounded-2xl ring-1 ring-red-300/70" : ""}>
+            {quote && <div className="mb-1 max-w-[240px] rounded-[12px] bg-black/20 p-1">{quote}</div>}
+            <StickerView sticker={m.sticker} mine={mine} sending={m.status === "sending"} />
+            <div className={`mt-0.5 flex ${mine ? "justify-end" : "justify-start"}`}>
+              <span className="rounded-full bg-black/25 px-1.5 py-px">{time}</span>
+            </div>
+          </div>,
+        )}
+        {m.status === "failed" && (
+          <button onClick={onRetry} className="mt-1 text-[10.5px] font-medium text-red-100 underline-offset-2 hover:underline">
+            Not sent · Tap to retry
+          </button>
+        )}
+        {seen && <span className="mt-1 text-[10px] text-white/70">Seen</span>}
+      </div>
+    );
+  }
 
   if (m.file) {
     const visual = isVisual(m.file);
@@ -610,6 +643,7 @@ function Composer({
   onStage,
   onUnstage,
   onVoice,
+  onSticker,
   onError,
 }: {
   context: ComposerContext;
@@ -618,6 +652,7 @@ function Composer({
   onSend: (text: string) => void;
   onTyping: () => void;
   onVoice: (note: VoiceNote) => void;
+  onSticker: (sticker: Sticker) => void;
   onError: (message: string) => void;
   disabled: boolean;
   staged: File[];
@@ -625,7 +660,20 @@ function Composer({
   onUnstage: (index: number) => void;
 }) {
   const [draft, setDraft] = useState("");
+  const [picking, setPicking] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
+  /** Put an emoji where the cursor is. */
+  const insertEmoji = (emoji: string) => {
+    const el = ref.current;
+    const at = el?.selectionStart ?? draft.length;
+    const end = el?.selectionEnd ?? at;
+    setDraft(draft.slice(0, at) + emoji + draft.slice(end));
+    requestAnimationFrame(() => {
+      if (!el) return;
+      const pos = at + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
   const picker = useRef<HTMLInputElement>(null);
   const voice = useVoiceRecorder(onVoice);
   const keyboard = useKeyboardOpen();
@@ -695,6 +743,16 @@ function Composer({
       className={`shrink-0 px-4 pt-3.5 lg:px-6 lg:pb-4 ${keyboard ? "pb-2" : "pb-[max(env(safe-area-inset-bottom),18px)]"}`}
     >
       {context && <ContextBar context={context} name={contextName} onCancel={onCancelContext} />}
+      {picking && !editing && (
+        <StickerPicker
+          onEmoji={insertEmoji}
+          onSend={(st) => {
+            onSticker(st);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
       {staged.length > 0 && !editing && (
         <div className="no-scrollbar mx-auto mb-2.5 flex max-w-3xl gap-2 overflow-x-auto">
           {staged.map((f, i) => (
@@ -735,6 +793,23 @@ function Composer({
           >
             <PaperclipIcon className="h-[18px] w-[18px]" />
           </button>
+          {!editing && (
+            <button
+              type="button"
+              onClick={() => {
+                setPicking(!picking);
+                if (!picking) ref.current?.blur(); // make room: the phone keyboard goes away
+              }}
+              disabled={disabled}
+              aria-label={picking ? "Close emoji and stickers" : "Emoji, stickers and GIFs"}
+              aria-expanded={picking}
+              className={`grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full transition hover:bg-white/[0.08] disabled:opacity-50 ${
+                picking ? "bg-white/[0.12] text-white" : "text-white/70 hover:text-white"
+              }`}
+            >
+              <SmileIcon className="h-[19px] w-[19px]" />
+            </button>
+          )}
           <textarea
             ref={ref}
             rows={1}
@@ -792,6 +867,47 @@ function Composer({
         </div>
       )}
     </form>
+  );
+}
+
+/** A sticker (no bubble) or GIF in the conversation. Tap one someone sent to keep it. */
+function StickerView({ sticker, mine, sending }: { sticker: Sticker; mine: boolean; sending: boolean }) {
+  const saved = useStickers((s) => isSaved(s, sticker.id));
+  const save = useStickers((s) => s.save);
+  const [menu, setMenu] = useState(false);
+  const [done, setDone] = useState(false);
+  const builtin = sticker.id.startsWith("b:");
+  const gif = sticker.kind === "gif";
+  const ratio = gif && sticker.width && sticker.height ? sticker.height / sticker.width : 1;
+  const width = gif ? Math.min(240, Math.max(140, sticker.width ?? 240)) : 150;
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => !mine && !builtin && setMenu(!menu)}
+        className={`block ${gif ? "overflow-hidden rounded-[16px] bg-black/20" : ""} ${sending ? "opacity-70" : ""}`}
+        style={{ width, height: Math.round(width * ratio) }}
+        aria-label={gif ? "GIF" : "Sticker"}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- sticker/GIF, already sized */}
+        <img src={sticker.url} alt={gif ? "GIF" : "Sticker"} draggable={false} className={`h-full w-full ${gif ? "object-cover" : "object-contain drop-shadow-lg"}`} />
+      </button>
+      {menu && (
+        <button
+          type="button"
+          onClick={() => {
+            if (saved || done) return setMenu(false);
+            save(sticker)
+              .then(() => setDone(true))
+              .catch(() => {})
+              .finally(() => window.setTimeout(() => setMenu(false), 900));
+          }}
+          className="absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-full bg-[#18181b] px-3 py-1.5 text-[12px] font-semibold shadow-lg ring-1 ring-white/15 animate-[pop-in_150ms_ease-out]"
+        >
+          {saved || done ? `✓ In your ${gif ? "GIFs" : "stickers"}` : `＋ Save to my ${gif ? "GIFs" : "stickers"}`}
+        </button>
+      )}
+    </div>
   );
 }
 

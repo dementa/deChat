@@ -58,7 +58,9 @@ export const clock = (s: number) => {
 export function previewText(m: {
   text: string;
   file?: { name: string; type: string; duration?: number | null; waveform?: number[] | null } | null;
+  sticker?: { kind: "sticker" | "gif" } | null;
 }) {
+  if (m.sticker) return m.sticker.kind === "gif" ? "🎞️ GIF" : "💗 Sticker";
   if (!m.file) return m.text;
   const kind = m.file.type.startsWith("image/")
     ? "📷 Photo"

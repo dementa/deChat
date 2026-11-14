@@ -5,7 +5,7 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { uuid } from "@/lib/format";
 import { disablePush } from "./notifications";
-import { LIMITS, type Circle, type ConversationSummary, type Duet, type DuetMedia, type FileMeta, type ReplyQuote, type Message, type ServerEvent, type User } from "@/lib/types";
+import { LIMITS, type Circle, type ConversationSummary, type Duet, type DuetMedia, type FileMeta, type ReplyQuote, type Message, type ServerEvent, type Sticker, type User } from "@/lib/types";
 
 export type DuetAction =
   | { action: "start" | "queue"; fileId: string }
@@ -41,6 +41,7 @@ type ChatState = {
 
   loadMessages: (conversationId: string) => Promise<void>;
   send: (conversationId: string, text: string, replyTo?: Message | null) => void;
+  sendSticker: (conversationId: string, sticker: Sticker, replyTo?: Message | null) => void;
   sendFile: (
     conversationId: string,
     file: File,
@@ -145,7 +146,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       }
       const { message } = await api<{ message: Message }>(`/api/conversations/${msg.conversationId}/messages`, {
         method: "POST",
-        body: JSON.stringify({ id: msg.id, text: msg.text, fileId, replyTo: msg.replyTo?.id }),
+        body: JSON.stringify({ id: msg.id, text: msg.text, fileId, replyTo: msg.replyTo?.id, sticker: msg.sticker?.id }),
       });
       uploads.delete(msg.id);
       setThread(msg.conversationId, (list) =>
@@ -194,6 +195,22 @@ export const useChatStore = create<ChatState>()((set, get) => {
       setThread(conversationId, (list) => [...list, msg]);
       showInList(msg);
       lastTypingSent[conversationId] = 0;
+      void post(msg);
+    },
+
+    sendSticker: (conversationId, sticker, replyTo) => {
+      const msg: Message = {
+        id: uuid(),
+        conversationId,
+        senderId: get().me.id,
+        text: "",
+        sticker,
+        createdAt: Date.now(),
+        status: "sending",
+        replyTo: quoteOf(replyTo),
+      };
+      setThread(conversationId, (list) => [...list, msg]);
+      showInList(msg);
       void post(msg);
     },
 

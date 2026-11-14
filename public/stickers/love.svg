@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<ellipse cx="128" cy="238" rx="70" ry="8" fill="#000" opacity=".12"/>
+<path d="M128 36c58 0 92 38 92 90s-30 94-92 94-92-40-92-94 34-90 92-90z" fill="#ff8fb1" stroke="#fff" stroke-width="10"/>
+<ellipse cx="78" cy="136" rx="14" ry="9" fill="#ff7a8a" opacity=".45"/><ellipse cx="178" cy="136" rx="14" ry="9" fill="#ff7a8a" opacity=".45"/>
+<path transform="translate(98 100)" d="M0 8c-9-14-28-4-18 10l18 16 18-16c10-14-9-24-18-10z" fill="#e8264f"/><path transform="translate(158 100)" d="M0 8c-9-14-28-4-18 10l18 16 18-16c10-14-9-24-18-10z" fill="#e8264f"/><path d="M100 140q28 26 56 0" stroke="#2b1d12" stroke-width="8" fill="none" stroke-linecap="round"/>
+<text x="128" y="236" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="28" fill="#2b1d12" stroke="#fff" stroke-width="9" paint-order="stroke" stroke-linejoin="round">Love it</text>
+</svg>

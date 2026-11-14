@@ -19,6 +19,14 @@ export type FileMeta = {
   waveform?: number[] | null;
 };
 
+/** A sticker or GIF. Built-in ones have ids like "b:hi" and live in /public/stickers. */
+export type Sticker = { id: string; kind: "sticker" | "gif"; url: string; width?: number | null; height?: number | null };
+
+/** The default sticker pack everyone has. */
+export const BUILTIN_STICKERS = ["hi", "lol", "thanks", "love", "omg", "sleepy", "yay", "noway", "missyou", "otw", "goodnight", "fire"] as const;
+
+export const builtinSticker = (name: string): Sticker => ({ id: `b:${name}`, kind: "sticker", url: `/stickers/${name}.svg`, width: 256, height: 256 });
+
 export type Message = {
   id: string;
   conversationId: string;
@@ -26,6 +34,8 @@ export type Message = {
   text: string;
   createdAt: number;
   file?: FileMeta | null;
+  /** Set when the message is a sticker or GIF (then text is empty). */
+  sticker?: Sticker | null;
   /** The message this one answers (a short quote of it). */
   replyTo?: ReplyQuote | null;
   /** When the sender last edited the text, if ever. */
@@ -154,6 +164,8 @@ export const LIMITS = {
   passwordMax: 200,
   messageMax: 4000,
   avatarMax: 3 * 1024 * 1024,
+  stickerMax: 1024 * 1024,
+  gifMax: 8 * 1024 * 1024,
   fileMax: 25 * 1024 * 1024,
   /** Songs and videos uploaded for a Duet. */
   duetMax: 2 * 1024 * 1024 * 1024,
