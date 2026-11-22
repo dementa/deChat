@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { serve } from "@/server/blobs";
 import { error, withUser } from "@/server/http";
 import { avatarPath } from "@/server/profile";
 
@@ -7,14 +8,19 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/avatars/[id]">)
   const { id } = await ctx.params;
   return withUser(async () => {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return error("Not found", 404);
-    const bytes = await readFile(avatarPath(id)).catch(() => null);
-    if (!bytes) return error("Not found", 404);
-    return new Response(new Uint8Array(bytes), {
-      headers: {
-        "Content-Type": "image/jpeg",
-        "Cache-Control": "private, max-age=31536000, immutable",
-        "X-Content-Type-Options": "nosniff",
+    const res = await serve(`avatars/${id}.jpg`, {
+      type: "image/jpeg",
+      local: async () => {
+        const bytes = await readFile(/*turbopackIgnore: true*/ avatarPath(id));
+        return new Response(new Uint8Array(bytes), {
+          headers: {
+            "Content-Type": "image/jpeg",
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
       },
-    });
+    }).catch(() => null);
+    return res ?? error("Not found", 404);
   });
 }

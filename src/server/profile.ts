@@ -1,14 +1,15 @@
 import "server-only";
 import { mkdirSync } from "node:fs";
-import { rm, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { remove, store } from "./blobs";
 import { circleIds } from "./circle";
 import { DATA_DIR, db } from "./db";
 import { hub } from "./realtime";
 import { LIMITS, type User } from "@/lib/types";
 
 /** Profile photos: one 512×512 JPEG per user at DATA_DIR/avatars/<userId>.jpg. */
-const AVATAR_DIR = path.join(DATA_DIR, "avatars");
+const AVATAR_DIR = path.join(/*turbopackIgnore: true*/ DATA_DIR, "avatars");
 mkdirSync(AVATAR_DIR, { recursive: true });
 export const avatarPath = (userId: string) => path.join(AVATAR_DIR, `${userId}.jpg`);
 
@@ -61,6 +62,7 @@ export async function setAvatar(userId: string, bytes: Uint8Array) {
   // The app crops to a JPEG before uploading; accept nothing else.
   if (!JPEG.every((b, i) => bytes[i] === b)) throw new ProfileError("Photo must be a JPEG");
   await writeFile(avatarPath(userId), bytes);
+  void store(`avatars/${userId}.jpg`, "image/jpeg");
   db.prepare("UPDATE users SET avatar = ? WHERE id = ?").run(Date.now(), userId);
   const user = getUser(userId)!;
   announce(user);
@@ -68,7 +70,7 @@ export async function setAvatar(userId: string, bytes: Uint8Array) {
 }
 
 export async function removeAvatar(userId: string) {
-  await rm(avatarPath(userId), { force: true });
+  await remove(`avatars/${userId}.jpg`);
   db.prepare("UPDATE users SET avatar = NULL WHERE id = ?").run(userId);
   const user = getUser(userId)!;
   announce(user);

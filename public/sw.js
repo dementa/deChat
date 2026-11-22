@@ -1,6 +1,6 @@
 // deChat service worker: makes the app installable, loads instantly, and shows an offline page.
 // Chat data (/api) is never cached — it's private and must always be live.
-const VERSION = "dechat-v2";
+const VERSION = "dechat-v3";
 const SHELL = ["/offline.html", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -62,9 +62,11 @@ self.addEventListener("push", (event) => {
       if (typeof badge === "number" && self.navigator.setAppBadge) {
         await (badge > 0 ? self.navigator.setAppBadge(badge) : self.navigator.clearAppBadge()).catch(() => {});
       }
-      // Already looking at deChat? The app shows the message live — don't buzz.
+      // Looking at this very chat right now? It's on screen already — don't buzz.
+      // Anything else always shows: skipping pushes makes browsers (Safari above all) cancel the subscription.
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (windows.some((w) => w.visibilityState === "visible" && w.focused)) return;
+      const here = new URL(url, self.location.origin).pathname;
+      if (url !== "/" && windows.some((w) => w.visibilityState === "visible" && w.focused && new URL(w.url).pathname === here)) return;
 
       await self.registration.showNotification(title, {
         body,

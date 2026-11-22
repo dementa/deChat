@@ -22,6 +22,7 @@ STAGE="$(mktemp -d)"
 cp -R .next/standalone/. "$STAGE/"
 rm -rf "$STAGE/data"                     # never ship a local database
 rm -f "$STAGE"/.env*                      # never ship local settings/keys (the server uses /srv/dechat/env)
+rm -f "$STAGE"/client_secret*.json        # nor downloaded OAuth client secrets
 mkdir -p "$STAGE/.next"
 cp -R .next/static "$STAGE/.next/static"
 [ -d public ] && cp -R public "$STAGE/public"

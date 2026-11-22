@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
-import { InstallPrompt } from "@/components/install-prompt";
 import { Pwa } from "@/components/pwa";
 import { THEME_BOOT } from "@/lib/themes";
 import "./globals.css";
@@ -35,7 +34,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body>
         {children}
         <Pwa />
-        <InstallPrompt />
       </body>
     </html>
   );

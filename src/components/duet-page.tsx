@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Avatar } from "./avatar";
-import { measure, uploadFile, useChat } from "./chat-store";
+import { measure, uploadFile, useChat, useDuetPeople } from "./chat-store";
 import { DuetReactions, DuetScreen, primeYoutube, useDuet, useDuetClock, videoTools, warmYoutube } from "./duet";
 import { youtubeId } from "@/lib/youtube";
 import { useDuetPlayer } from "./stores";
+import { RoomSheet } from "./room-sheets";
+import { DuetTheater } from "./duet-theater";
+import { MyFilesSheet } from "./my-files";
 import {
   ArrowLeft,
   Back10Icon,
@@ -39,11 +42,17 @@ const VIDEO_TYPE: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4",
 
 /** The Duet player: now playing, controls, reactions, Up next, and adding songs/videos. */
 export function DuetPage({ id }: { id: string }) {
-  const { me, conversations, loaded, duets, duetLibrary, duetAction, loadDuet } = useChat();
+  const { me, loaded, roomsLoaded, duets, duetLibrary, duetAction, loadDuet } = useChat();
   const { joined, needsTap, unlock, join, toggle, seek, leave } = useDuet();
   const { time, duration } = useDuetClock();
-  const conversation = conversations.find((c) => c.id === id);
-  const other = conversation?.other;
+  // A 1:1 chat's other person, or everyone else in a group room.
+  const { label, people, room, found } = useDuetPeople(id);
+  const [roomSheet, setRoomSheet] = useState(false);
+  /** deChat's own full screen (reactions stay on top of the video). */
+  const [theater, setTheater] = useState(false);
+  /** "My files": play a song/video that's already uploaded somewhere. */
+  const [reusing, setReusing] = useState(false);
+  const closeTheater = useCallback(() => setTheater(false), []);
   const duet = duets[id];
   const library = duetLibrary[id] ?? [];
   const mine = joined === id;
@@ -81,7 +90,7 @@ export function DuetPage({ id }: { id: string }) {
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  if (loaded && !conversation) {
+  if (loaded && roomsLoaded && !found) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
         <p className="text-lg font-semibold">Chat not found</p>
@@ -92,12 +101,28 @@ export function DuetPage({ id }: { id: string }) {
     );
   }
 
-  const first = other?.name.split(" ")[0] ?? "";
-  const otherHere = !!other && !!duet?.listeners.includes(other.id);
+  const firstOf = (u: { name: string }) => u.name.split(" ")[0];
+  const here = people.filter((p) => duet?.listeners.includes(p.id));
+  const away = people.filter((p) => !duet?.listeners.includes(p.id));
+  const otherHere = here.length > 0;
+  /** "Tracy" in a chat; "everyone" / "Tracy and 2 others" in a room. */
+  const first = room ? (people.length === 1 ? firstOf(people[0]) : "everyone") : people[0] ? firstOf(people[0]) : "";
   const len = (mine && duration) || duet?.duration || 0;
   const shown = mine ? (scrub ?? time) : 0;
-  const nameOf = (userId: string) => (userId === me.id ? "you" : first);
+  const nameOf = (userId: string) => {
+    if (userId === me.id) return "you";
+    const u = people.find((p) => p.id === userId);
+    return u ? firstOf(u) : "someone";
+  };
   const verb = video ? "watching" : "listening";
+  const hereLine = !otherHere
+    ? `Waiting for ${first}…`
+    : here.length === 1
+      ? `${firstOf(here[0])} is ${verb}`
+      : `${firstOf(here[0])} and ${here.length - 1} other${here.length > 2 ? "s" : ""} are ${verb}`;
+  const all = room ? "everyone" : "both";
+  /** Ring the people who aren't in yet. */
+  const ringWho = room ? (away.length === 1 ? firstOf(away[0]) : `${away.length} others`) : first;
 
   /** Queue a song/video; if nothing is playing it starts, and this phone joins. */
   const queue = async (fileId: string, kind?: string) => {
@@ -195,15 +220,31 @@ export function DuetPage({ id }: { id: string }) {
           </Link>
           <div className="min-w-0 flex-1">
             <h1 className="flex items-center gap-1.5 text-[20px] font-semibold tracking-[-0.03em]">
-              {video ? <TvIcon className="h-5 w-5" /> : <HeadphonesIcon className="h-5 w-5" />} Duet
+              {video ? <TvIcon className="h-5 w-5" /> : <HeadphonesIcon className="h-5 w-5" />}{" "}
+              <span className="truncate">{room ? room.name : "Duet"}</span>
             </h1>
-            <p className="truncate text-[11.5px] text-white/70">{other ? `with ${other.name}` : " "}</p>
+            <p className="truncate text-[11.5px] text-white/70">
+              {room ? `${room.members.length} people · ${here.length + (mine ? 1 : 0)} ${verb}` : label ? `with ${label}` : " "}
+            </p>
           </div>
-          {other && (
-            <div className="flex shrink-0 -space-x-2" title={otherHere ? `You and ${first} are ${verb}` : undefined}>
+          {people.length > 0 && (
+            <button
+              onClick={() => room && setRoomSheet(true)}
+              disabled={!room}
+              aria-label={room ? "People in this room" : undefined}
+              className="flex shrink-0 -space-x-2"
+              title={otherHere ? hereLine : undefined}
+            >
               <Avatar user={me} size={28} className={`rounded-full ring-2 ring-black/30 ${mine ? "" : "opacity-40"}`} />
-              <Avatar user={other} size={28} className={`rounded-full ring-2 ring-black/30 ${otherHere ? "" : "opacity-40"}`} />
-            </div>
+              {[...here, ...away].slice(0, room ? 3 : 1).map((p) => (
+                <Avatar key={p.id} user={p} size={28} className={`rounded-full ring-2 ring-black/30 ${here.includes(p) ? "" : "opacity-40"}`} />
+              ))}
+              {room && people.length > 3 && (
+                <span className="grid h-7 w-7 place-items-center rounded-full bg-white/20 text-[10.5px] font-semibold ring-2 ring-black/30">
+                  +{people.length - 3}
+                </span>
+              )}
+            </button>
           )}
         </header>
 
@@ -219,7 +260,9 @@ export function DuetPage({ id }: { id: string }) {
           <div className={`mx-auto ${video ? "max-w-2xl" : "max-w-md"}`}>
             {/* Now playing */}
             <section className={`mt-2 rounded-[26px] bg-black/30 ring-1 ring-white/10 backdrop-blur-md ${video ? "p-3 sm:p-4" : "p-5"}`}>
-              {video && mine ? (
+              {video && mine && theater ? (
+                <div className="grid aspect-video w-full place-items-center rounded-[18px] bg-black/60 text-[13px] text-white/60">Playing full screen</div>
+              ) : video && mine ? (
                 <div className="relative">
                   <DuetScreen youtube={youtube} className="aspect-video w-full rounded-[18px]" />
                   {needsTap && duet.playing && !youtube && (
@@ -251,22 +294,22 @@ export function DuetPage({ id }: { id: string }) {
                   </p>
                   <p className={`mt-1 text-[12px] text-white/55 ${video ? "" : "text-center"}`}>
                     Picked by {nameOf(duet.startedBy)} ·{" "}
-                    {mine ? (otherHere ? `${first} is ${verb}` : `Waiting for ${first}…`) : `Not ${verb} on this device`}
+                    {mine ? hereLine : `Not ${verb} on this device`}
                   </p>
-                  {mine && !otherHere && other && (
+                  {mine && away.length > 0 && people.length > 0 && (
                     <div className={`mt-2.5 flex ${video ? "" : "justify-center"}`}>
                       <button
                         onClick={() => {
                           setCalled(true);
                           duetAction(id, { action: "call" })
-                            .then(() => setNotice(`${first} got a notification`))
+                            .then(() => setNotice(`${ringWho} got a notification`))
                             .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't reach them"));
                           window.setTimeout(() => setCalled(false), 30_000);
                         }}
                         disabled={called}
                         className="flex h-8 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-[12.5px] font-semibold ring-1 ring-white/20 transition hover:bg-white/25 active:scale-95 disabled:opacity-50"
                       >
-                        🔔 {called ? `Called ${first}` : `Call ${first} in`}
+                        🔔 {called ? `Called ${ringWho}` : `Call ${ringWho} in`}
                       </button>
                     </div>
                   )}
@@ -288,7 +331,7 @@ export function DuetPage({ id }: { id: string }) {
                       onTouchEnd={commit}
                       onKeyUp={commit}
                       onBlur={commit}
-                      aria-label="Seek for both"
+                      aria-label={`Seek for ${all}`}
                       className="h-5 min-w-0 flex-1 cursor-pointer accent-white disabled:opacity-40"
                     />
                     <span className="w-10">{len ? clock(len) : "–:––"}</span>
@@ -305,7 +348,7 @@ export function DuetPage({ id }: { id: string }) {
                       </button>
                       <button
                         onClick={() => toggle(id)}
-                        aria-label={playing ? "Pause for both" : "Play for both"}
+                        aria-label={playing ? `Pause for ${all}` : `Play for ${all}`}
                         className="grid h-16 w-16 place-items-center rounded-full bg-white text-black transition active:scale-95"
                       >
                         {playing ? <PauseFilledIcon className="h-7 w-7" /> : <PlayFilledIcon className="ml-1 h-7 w-7" />}
@@ -318,9 +361,9 @@ export function DuetPage({ id }: { id: string }) {
                       >
                         <SkipNextIcon className="h-6 w-6" />
                       </button>
-                      {video && !youtube && (
+                      {video && (
                         <div className="absolute right-0 flex gap-1">
-                          {canPip && (
+                          {canPip && !youtube && (
                             <button
                               onClick={() => videoTools().pip()}
                               aria-label="Picture in picture"
@@ -330,7 +373,7 @@ export function DuetPage({ id }: { id: string }) {
                             </button>
                           )}
                           <button
-                            onClick={() => videoTools().fullscreen()}
+                            onClick={() => setTheater(true)}
                             aria-label="Full screen"
                             className="grid h-9 w-9 place-items-center rounded-full text-white/75 transition hover:bg-white/10"
                           >
@@ -397,7 +440,7 @@ export function DuetPage({ id }: { id: string }) {
                       }}
                       className="flex h-9 items-center rounded-full bg-red-500/20 px-4 text-[12.5px] font-semibold text-red-200 ring-1 ring-red-300/30 transition hover:bg-red-500/30 active:scale-95"
                     >
-                      End for both
+                      End for {all}
                     </button>
                   </div>
                 </div>
@@ -405,7 +448,7 @@ export function DuetPage({ id }: { id: string }) {
                 <div className="mt-5 text-center">
                   <p className="text-[17px] font-semibold">Nothing playing</p>
                   <p className="mt-1 text-[13px] text-white/55">
-                    Add songs or videos. You and {first || "your friend"} hear and see them in sync while you chat.
+                    Add songs or videos. You and {first || "your friend"} hear and see them in sync{room ? "" : " while you chat"}.
                   </p>
                 </div>
               )}
@@ -433,7 +476,16 @@ export function DuetPage({ id }: { id: string }) {
             >
               <PlusIcon className="h-4 w-4" /> {duet ? "Add songs or videos" : "Choose songs or videos"}
             </button>
-            <p className="mt-1.5 text-center text-[11px] text-white/40">Songs, or MP4/MOV videos up to 2 GB</p>
+            <button
+              onClick={() => {
+                unlock(); // this tap lets a picked song start with sound
+                setReusing(true);
+              }}
+              className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-white/10 text-[13.5px] font-semibold ring-1 ring-white/15 transition hover:bg-white/15 active:scale-[0.99]"
+            >
+              🗂️ From my files
+            </button>
+            <p className="mt-1.5 text-center text-[11px] text-white/40">Songs, or MP4/MOV videos up to 2 GB. Already shared? Reuse it, no upload.</p>
 
             {/* YouTube */}
             <form
@@ -534,7 +586,7 @@ export function DuetPage({ id }: { id: string }) {
             {/* Played before */}
             {library.length > 0 && (
               <section className="mt-6">
-                <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/55">Played in this chat</h2>
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/55">{room ? "Played in this group" : "Played in this chat"}</h2>
                 <ul className="mt-2 space-y-1">
                   {library.map((m) => {
                     const current = duet?.fileId === m.fileId;
@@ -587,6 +639,22 @@ export function DuetPage({ id }: { id: string }) {
           </div>
         </div>
       </div>
+      {roomSheet && room && <RoomSheet room={room} onClose={() => setRoomSheet(false)} />}
+      {theater && mine && video && <DuetTheater id={id} onClose={closeTheater} />}
+      {reusing && (
+        <MyFilesSheet
+          only="playable"
+          title="Play from my files"
+          onClose={() => setReusing(false)}
+          onPick={(f) => {
+            setReusing(false);
+            const wasPlaying = !!duets[id];
+            queue(f.id)
+              .then(() => wasPlaying && setNotice("Added to Up next"))
+              .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't add that"));
+          }}
+        />
+      )}
     </div>
   );
 }

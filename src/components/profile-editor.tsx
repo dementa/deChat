@@ -244,7 +244,7 @@ export function EditProfile({ onClose }: { onClose: () => void }) {
   return (
     <>
       <motion.div
-        className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-6"
+        className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-stretch sm:justify-end sm:p-0"
         onClick={onClose}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -266,7 +266,7 @@ export function EditProfile({ onClose }: { onClose: () => void }) {
           dragElastic={{ top: 0, bottom: 0.7 }}
           dragListener={!cropping}
           onDragEnd={(_, info) => (info.offset.y > 120 || info.velocity.y > 700) && onClose()}
-          className={`w-full max-w-md rounded-t-[28px] bg-[#0d0d0f] text-white ring-1 ring-white/10 sm:rounded-[28px] ${
+          className={`side-sheet w-full max-w-md rounded-t-[28px] bg-[#0d0d0f] text-white ring-1 ring-white/10 sm:rounded-[28px] ${
             keyboard ? "pb-3" : "pb-[max(env(safe-area-inset-bottom),20px)]"
           }`}
         >

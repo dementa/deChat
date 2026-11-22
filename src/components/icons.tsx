@@ -231,3 +231,9 @@ export const PipIcon = (p: P) => (
     <rect x="12" y="11.5" width="7" height="5.5" rx="1.2" fill="currentColor" stroke="none" />
   </svg>
 );
+
+export const SparkleIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
+  </svg>
+);

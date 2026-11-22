@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { COUNTRIES, guessCountry, maskPhone } from "@/lib/phone";
 
-export type Account = { email: string | null; phone: string | null };
+export type Account = { email: string | null; phone: string | null; google?: boolean };
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {

@@ -20,11 +20,13 @@ import {
   UserIcon,
   UsersIcon,
   TvIcon,
+  SparkleIcon,
 } from "./icons";
 import { openInstall, useCanInstall } from "./install-prompt";
 import { shareInvite } from "./new-chat";
 import { BellIcon, enablePush, turnOffPush, usePushState } from "./notifications";
 import { EditProfile } from "./profile-editor";
+import { NewRoomSheet } from "./room-sheets";
 import { useHome, type HomeTab } from "./stores";
 import { useKeyboardOpen } from "./use-keyboard";
 import { THEMES, currentTheme, setTheme, subscribeTheme, type ThemeId } from "@/lib/themes";
@@ -73,9 +75,11 @@ export function TabBar({ onSearch }: { onSearch: () => void }) {
   const canInstall = useCanInstall();
   const { push, toggle: togglePush } = usePushToggle();
   const [toast, setToast] = useState("");
+  const [newGroup, setNewGroup] = useState(false);
   const editing = useHome((s) => s.editingProfile);
   const gamesDot = useHome((s) => s.gamesDot);
   const setEditing = useHome((s) => s.setEditingProfile);
+  const router = useRouter();
 
   useEffect(() => {
     if (!open) return;
@@ -100,9 +104,12 @@ export function TabBar({ onSearch }: { onSearch: () => void }) {
 
   const actions: Action[] = [
     { label: "New chat", Icon: ChatPlusIcon, run: () => openTab("circle", { focus: true }) },
+    { label: "New group", Icon: UsersIcon, run: () => setNewGroup(true) },
     { label: "Search", Icon: SearchIcon, run: onSearch },
     { label: "Duet", Icon: HeadphonesIcon, run: () => openTab("duets") },
     { label: "Games", Icon: GamepadIcon, run: () => openTab("games") },
+    { label: "Movies", Icon: TvIcon, run: () => router.push("/movie") },
+    { label: "deChat AI", Icon: SparkleIcon, run: () => router.push("/ai") },
     {
       label: "Invite",
       Icon: ShareIcon,
@@ -257,6 +264,7 @@ export function TabBar({ onSearch }: { onSearch: () => void }) {
           </motion.nav>
         )}
       </AnimatePresence>
+      {newGroup && <NewRoomSheet onClose={() => setNewGroup(false)} />}
     </>
   );
 }
@@ -266,9 +274,10 @@ export function TabBar({ onSearch }: { onSearch: () => void }) {
 /* ------------------------------------------------------------------ */
 
 export function DuetsTab() {
-  const { me, conversations, circleIds, duets, loadDuet, online } = useChat();
+  const { me, conversations, circleIds, duets, loadDuet, online, rooms } = useChat();
   const { joined, join } = useDuet();
   const router = useRouter();
+  const [newRoom, setNewRoom] = useState(false);
   const chats = useMemo(() => conversations.filter((c) => circleIds.has(c.other.id)), [conversations, circleIds]);
 
   // Live Duets arrive as they start; fetch the current state once for every chat.
@@ -289,6 +298,20 @@ export function DuetsTab() {
         <p className="mt-2 text-[12.5px] text-white/75">Listen or watch together, in sync, while you chat.</p>
       </header>
       <div className={`no-scrollbar flex-1 overflow-y-auto px-4 pt-4 ${TAB_BAR_SPACE}`}>
+        <button
+          type="button"
+          onClick={() => router.push("/movie")}
+          className="mb-4 flex w-full items-center gap-3 rounded-[22px] bg-white/[0.06] p-3.5 text-left active:bg-white/[0.1]"
+        >
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--accent-strong)] text-black">
+            <TvIcon className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15.5px] font-semibold">Movies</span>
+            <span className="block truncate text-[12.5px] text-white/55">Movies and series on deChat</span>
+          </span>
+          <span className="text-[20px] text-white/35">›</span>
+        </button>
         {live.length > 0 && (
           <section>
             <h2 className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Playing now</h2>
@@ -338,7 +361,63 @@ export function DuetsTab() {
           </section>
         )}
 
-        <section className={`${live.length ? "mt-6" : ""} ${live.length && !rest.length ? "hidden" : ""}`}>
+        <section className={live.length ? "mt-6" : ""}>
+          <div className="flex items-center justify-between px-1 pb-1.5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Groups</h2>
+            <button
+              onClick={() => setNewRoom(true)}
+              className="flex h-7 items-center gap-1 rounded-full bg-white px-3 text-[12px] font-semibold text-black transition active:scale-95"
+            >
+              <PlusIcon className="h-3.5 w-3.5" /> New group
+            </button>
+          </div>
+          {rooms.length === 0 ? (
+            <button
+              onClick={() => setNewRoom(true)}
+              className="w-full rounded-2xl border border-dashed border-white/15 px-4 py-4 text-left text-[13px] text-white/55 hover:bg-white/[0.03]"
+            >
+              Listen, watch and chat with several friends at once. Start a group and add people from your circle.
+            </button>
+          ) : (
+            <ul className="space-y-2">
+              {rooms.map((r) => {
+                const d = duets[r.id];
+                const others = r.members.filter((u) => u.id !== me.id);
+                const listening = d ? d.listeners.length : 0;
+                return (
+                  <li key={r.id}>
+                    <div className="flex items-center gap-3 rounded-2xl bg-white/[0.06] p-3 ring-1 ring-white/10">
+                      <button onClick={() => router.push(`/c/${r.id}/duet`)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                        <span className="flex shrink-0 -space-x-3">
+                          {others.slice(0, 3).map((u) => (
+                            <Avatar key={u.id} user={u} size={34} className="rounded-full ring-2 ring-[#1a1a1d]" />
+                          ))}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14.5px] font-semibold">{r.name}</span>
+                          <span className="block truncate text-[12px] text-white/55">
+                            {d ? `${d.playing ? "▶" : "❚❚"} ${d.title}${listening ? ` · ${listening} in` : ""}` : `${r.members.length} people · nothing playing`}
+                          </span>
+                        </span>
+                      </button>
+                      {d && joined !== r.id && (
+                        <button
+                          onClick={() => (d.kind !== "audio" ? router.push(`/c/${r.id}/duet`) : join(r.id))}
+                          className="h-8 shrink-0 rounded-full bg-white px-3.5 text-[12.5px] font-semibold text-black transition active:scale-95"
+                        >
+                          {d.kind !== "audio" ? "Watch" : "Listen"}
+                        </button>
+                      )}
+                      {d && joined === r.id && <span className="shrink-0 text-[12px] font-medium text-[var(--accent)]">In</span>}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className={`mt-6 ${live.length && !rest.length ? "hidden" : ""}`}>
           <h2 className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Start a Duet</h2>
           {rest.length === 0 && live.length === 0 ? (
             <p className="px-1 py-6 text-[13px] text-white/50">Add someone to your circle and start a chat first. Then you can play songs and videos together.</p>
@@ -365,6 +444,7 @@ export function DuetsTab() {
           )}
         </section>
       </div>
+      {newRoom && <NewRoomSheet openDuet onClose={() => setNewRoom(false)} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { create } from "zustand";
 import { CloseIcon } from "./icons";
 
 /** Chrome/Edge/Android's install event (not in the TS DOM lib). */
@@ -37,6 +38,9 @@ function recentlyDismissed() {
   }
 }
 
+/** True while a must-see sheet (welcome, attach Gmail) is up: the install banner waits. */
+export const useInstallHold = create<{ held: boolean }>(() => ({ held: false }));
+
 /** Opens the install sheet from anywhere (e.g. the account menu). */
 export const openInstall = () => window.dispatchEvent(new Event(OPEN_INSTALL_EVENT));
 
@@ -61,6 +65,7 @@ export function InstallPrompt() {
   const [banner, setBanner] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [installed, setInstalled] = useState(false);
+  const held = useInstallHold((s) => s.held);
 
   useEffect(() => {
     if (isInstalled()) return;
@@ -94,7 +99,7 @@ export function InstallPrompt() {
   }, []);
 
   // Desktop: only offer when the browser can actually install.
-  const showBanner = !installed && (banner || (platform === "desktop" && !!deferred && !recentlyDismissed()));
+  const showBanner = !installed && !held && (banner || (platform === "desktop" && !!deferred && !recentlyDismissed()));
 
   const dismiss = () => {
     setBanner(false);
@@ -145,13 +150,13 @@ export function InstallPrompt() {
       )}
 
       {sheet && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-center sm:p-6" onClick={() => setSheet(false)}>
+        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-stretch sm:justify-end sm:p-0" onClick={() => setSheet(false)}>
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Install deChat"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-t-[28px] bg-[#111114] px-6 pb-[max(env(safe-area-inset-bottom),24px)] pt-6 ring-1 ring-white/10 animate-[sheet-up_240ms_ease-out] sm:rounded-[28px] sm:pb-6"
+            className="side-sheet w-full max-w-md rounded-t-[28px] bg-[#111114] px-6 pb-[max(env(safe-area-inset-bottom),24px)] pt-6 ring-1 ring-white/10 animate-[sheet-up_240ms_ease-out] sm:rounded-[28px] sm:pb-6"
           >
             <div className="flex items-start gap-4">
               {/* eslint-disable-next-line @next/next/no-img-element -- static app icon */}

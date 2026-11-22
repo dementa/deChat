@@ -1,8 +1,8 @@
-import { isMember, otherMember } from "@/server/chat";
+import { isMember, isRoom, memberIds, otherMember } from "@/server/chat";
 import { inCircle } from "@/server/circle";
 import { db } from "@/server/db";
 import { duetLibrary, duets, forgetMedia, isInLibrary, songTitle, youtubeSong, type Song } from "@/server/duet";
-import { getFile } from "@/server/files";
+import { canAccessFile, getFile } from "@/server/files";
 import { error, json, readJson, withUser } from "@/server/http";
 import { pushTo } from "@/server/push";
 import { hub } from "@/server/realtime";
@@ -19,19 +19,15 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 /**
- * A song or video this user may play in this chat: their own upload here, one
- * played in this chat's Duet before, or one shared in the chat.
+ * A song or video this user may play in this chat: anything they can see in any of
+ * their chats or Duets (reused files play here without uploading again).
  */
 function songFor(fileId: unknown, userId: string, conversationId: string): Song | null {
   const row = typeof fileId === "string" ? getFile(fileId) : null;
-  if (!row || row.conversation_id !== conversationId) return null;
+  if (!row) return null;
   const kind = row.type.startsWith("audio/") ? "audio" : row.type.startsWith("video/") ? "video" : null;
   if (!kind) return null;
-  const allowed =
-    row.uploader_id === userId ||
-    isInLibrary(conversationId, row.id) ||
-    !!db.prepare("SELECT 1 FROM messages WHERE file_id = ?").get(row.id);
-  if (!allowed) return null;
+  if (!isInLibrary(conversationId, row.id) && !canAccessFile(userId, row.id)) return null;
   return { fileId: row.id, title: songTitle(row.name), duration: row.duration ?? null, kind };
 }
 
@@ -46,18 +42,31 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   return withUser(async (user) => {
     if (!isMember(user.id, id)) return error("Chat not found", 404);
-    const other = otherMember(user.id, id);
-    if (!other || !inCircle(user.id, other)) return error("You can only start a Duet with people in your circle", 403);
+    // A room: everyone else in it. A 1:1 chat: the other person, who must be in my circle.
+    const room = isRoom(id);
+    let others: string[];
+    if (room) {
+      others = memberIds(id).filter((m) => m !== user.id);
+    } else {
+      const other = otherMember(user.id, id);
+      if (!other || !inCircle(user.id, other)) return error("You can only start a Duet with people in your circle", 403);
+      others = [other];
+    }
+    const roomName = room ? ((db.prepare("SELECT name FROM conversations WHERE id = ?").get(id) as { name: string | null } | undefined)?.name ?? "Group") : "";
     const body = await readJson(req);
     const reply = (duet = duets.get(id)) => json({ duet, serverNow: Date.now() });
 
-    /** Tell the other person: an in-app banner if the app is open, a push notification otherwise. */
+    /** Tell the others who aren't in yet: an in-app banner if the app is open, a push notification otherwise. */
     const invite = (title: string, kind: Song["kind"], waiting: boolean) => {
-      hub.publish([other], { type: "duetInvite", conversationId: id, from: user.id, title, kind });
+      const listening = duets.get(id)?.listeners ?? [];
+      const to = others.filter((o) => !listening.includes(o));
+      if (!to.length) return;
+      hub.publish(to, { type: "duetInvite", conversationId: id, from: user.id, title, kind });
       const verb = kind === "audio" ? "listen" : "watch";
-      pushTo([other], () => ({
-        title: user.name,
-        body: (waiting ? `is waiting for you to ${verb}: ${title}` : `${kind === "audio" ? "🎧" : "🎬"} ${verb} together: ${title}`).slice(0, 180),
+      const line = waiting ? `is waiting for you to ${verb}: ${title}` : `${kind === "audio" ? "🎧" : "🎬"} ${verb} together: ${title}`;
+      pushTo(to, () => ({
+        title: room ? roomName : user.name,
+        body: (room ? `${user.name.split(" ")[0]} ${line}` : line).slice(0, 180),
         url: `/c/${id}/duet`,
         tag: `duet-${id}`,
       }));
@@ -65,10 +74,10 @@ export async function POST(req: Request, ctx: Ctx) {
 
     const begin = (song: Song) => {
       const wasPlaying = duets.get(id);
-      const duet = duets.start(id, user.id, song);
-      // A new Duet, or they aren't in it yet: let them know.
-      if (!wasPlaying || !wasPlaying.listeners.includes(other)) invite(song.title, song.kind, false);
-      return reply(duet);
+      duets.start(id, user.id, song);
+      // A new Duet: let everyone who isn't in yet know.
+      if (!wasPlaying || others.some((o) => !wasPlaying.listeners.includes(o))) invite(song.title, song.kind, false);
+      return reply();
     };
 
     /** The song/video the body names: an uploaded file, or a YouTube link. */

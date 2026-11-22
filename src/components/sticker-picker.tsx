@@ -405,7 +405,7 @@ function StickerMaker({
 
   return (
     <motion.div
-      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-6"
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-stretch sm:justify-end sm:p-0"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -418,7 +418,7 @@ function StickerMaker({
         initial={{ y: 40 }}
         animate={{ y: 0 }}
         exit={{ y: 40 }}
-        className="max-h-[100dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-[#0d0d0f] p-5 pb-[max(env(safe-area-inset-bottom),20px)] text-white ring-1 ring-white/10 sm:rounded-[28px]"
+        className="side-sheet max-h-[100dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-[#0d0d0f] p-5 pb-[max(env(safe-area-inset-bottom),20px)] text-white ring-1 ring-white/10 sm:rounded-[28px]"
       >
         <div className="flex items-center justify-between">
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-white/10">

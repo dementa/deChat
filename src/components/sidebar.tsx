@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Avatar } from "./avatar";
+import { Avatar, GroupAvatar } from "./avatar";
 import { useShallow } from "zustand/react/shallow";
 import { isTyping, useChatStore, useNow } from "./chat-store";
 import { AnimatePresence, motion } from "motion/react";
@@ -274,11 +274,11 @@ export function Sidebar() {
                   active ? "bg-white/[0.07] hover:bg-white/[0.07]" : ""
                 }`}
               >
-                <Avatar
-                  user={c.other}
-                  size={42}
-                  online={online.has(c.other.id)}
-                />
+                {c.members ? (
+                  <GroupAvatar members={c.members} meId={me.id} size={42} />
+                ) : (
+                  <Avatar user={c.other} size={42} online={online.has(c.other.id)} />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="truncate text-[15px] font-semibold tracking-[-0.01em]">
@@ -295,7 +295,7 @@ export function Sidebar() {
                   </div>
                   <div className="mt-0.5 flex items-center gap-2">
                     {duets[c.id] && !typingNow ? (
-                      <DuetChatLine conversationId={c.id} other={c.other} />
+                      <DuetChatLine conversationId={c.id} other={c.other} group={!!c.members} />
                     ) : (
                     <p
                       className={`min-w-0 flex-1 truncate text-[12.5px] ${c.unread ? "font-medium text-white/85" : "text-white/50"}`}
@@ -304,7 +304,11 @@ export function Sidebar() {
                         <span className="text-[var(--accent)]">typing…</span>
                       ) : c.lastMessage ? (
                         <>
-                          {c.lastMessage.senderId === me.id && "You: "}
+                          {c.lastMessage.senderId === me.id
+                            ? "You: "
+                            : c.members
+                              ? `${c.members.find((u) => u.id === c.lastMessage!.senderId)?.name.split(" ")[0] ?? "Someone"}: `
+                              : ""}
                           {previewText(c.lastMessage)}
                         </>
                       ) : (

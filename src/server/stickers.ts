@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { store } from "./blobs";
 import { DATA_DIR, db } from "./db";
 import { BUILTIN_STICKERS, builtinSticker, LIMITS, type Sticker } from "@/lib/types";
 
-const DIR = path.join(DATA_DIR, "stickers");
+const DIR = path.join(/*turbopackIgnore: true*/ DATA_DIR, "stickers");
 mkdirSync(DIR, { recursive: true });
 export const stickerPath = (id: string) => path.join(DIR, id);
 
@@ -39,6 +40,7 @@ export async function createSticker(ownerId: string, kind: "sticker" | "gif", by
   if (!type) throw new StickerError("Use a PNG, WebP, JPEG or GIF image");
   const id = randomUUID();
   await writeFile(stickerPath(id), bytes);
+  void store(`stickers/${id}`, type);
   const now = Date.now();
   const w = Number.isFinite(width) ? Math.round(width!) : null;
   const h = Number.isFinite(height) ? Math.round(height!) : null;

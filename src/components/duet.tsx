@@ -478,7 +478,8 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   // Lock screen / control centre / headphone buttons.
-  const otherName = conversations.find((c) => c.id === joined)?.other.name;
+  const roomName = useChatStore((s) => s.rooms.find((r) => r.id === joined)?.name);
+  const otherName = roomName ?? conversations.find((c) => c.id === joined)?.other.name;
   useEffect(() => {
     const ms = navigator.mediaSession;
     if (!ms) return;
@@ -488,12 +489,12 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
     }
     ms.metadata = new MediaMetadata({
       title: duet.title,
-      artist: otherName ? `Duet with ${otherName}` : "Duet",
+      artist: roomName ? `Duet · ${roomName}` : otherName ? `Duet with ${otherName}` : "Duet",
       album: "deChat",
       artwork: [{ src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }],
     });
     ms.playbackState = duet.playing ? "playing" : "paused";
-  }, [joined, duet, otherName]);
+  }, [joined, duet, otherName, roomName]);
 
   useEffect(() => {
     const ms = navigator.mediaSession;
@@ -730,23 +731,40 @@ function DuetMini() {
 /* Chat list: who's listening/watching right now, with a Join button    */
 /* ------------------------------------------------------------------ */
 
-export function DuetChatLine({ conversationId, other }: { conversationId: string; other: { id: string; name: string } }) {
+export function DuetChatLine({
+  conversationId,
+  other,
+  group = false,
+}: {
+  conversationId: string;
+  other: { id: string; name: string };
+  group?: boolean;
+}) {
   const duet = useChatStore((s) => s.duets[conversationId]);
+  const meId = useChatStore((s) => s.me.id);
   const { joined, join } = useDuet();
   const router = useRouter();
   if (!duet) return null;
   const first = other.name.split(" ")[0];
   const mine = joined === conversationId;
-  const theyreIn = duet.listeners.includes(other.id);
+  // A group: how many others are in. A chat: whether the other person is.
+  const othersIn = duet.listeners.filter((id) => id !== meId).length;
+  const theyreIn = group ? othersIn > 0 : duet.listeners.includes(other.id);
   const verb = duet.kind === "audio" ? "listening" : "watching";
   const Icon = duet.kind === "audio" ? HeadphonesIcon : TvIcon;
-  const label = mine
+  const label = group
     ? theyreIn
-      ? `You're both ${verb}`
-      : `Waiting for ${first}`
-    : theyreIn
-      ? `${first} is ${verb}`
-      : "Duet";
+      ? `${othersIn + (mine ? 1 : 0)} ${verb}`
+      : mine
+        ? "Waiting for others"
+        : "Duet"
+    : mine
+      ? theyreIn
+        ? `You're both ${verb}`
+        : `Waiting for ${first}`
+      : theyreIn
+        ? `${first} is ${verb}`
+        : "Duet";
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2">
       <span className={`flex min-w-0 flex-1 items-center gap-1 truncate text-[12.5px] ${theyreIn && !mine ? "font-medium text-[var(--accent-soft)]" : "text-white/60"}`}>
@@ -781,6 +799,7 @@ type Invite = { conversationId: string; from: string; title: string; kind: DuetK
 function DuetInviteBanner() {
   const { joined, join } = useDuet();
   const conversations = useChatStore((s) => s.conversations);
+  const rooms = useChatStore((s) => s.rooms);
   const router = useRouter();
   const path = usePathname();
   const [invite, setInvite] = useState<Invite | null>(null);
@@ -801,14 +820,16 @@ function DuetInviteBanner() {
   }, [invite]);
 
   if (!invite || joined === invite.conversationId || path === `/c/${invite.conversationId}/duet`) return null;
-  const who = conversations.find((c) => c.id === invite.conversationId)?.other;
+  const room = rooms.find((r) => r.id === invite.conversationId);
+  const who = room ? room.members.find((u) => u.id === invite.from) : conversations.find((c) => c.id === invite.conversationId)?.other;
   if (!who) return null;
   const audio = invite.kind === "audio";
   const Icon = audio ? HeadphonesIcon : TvIcon;
   const accept = () => {
     setInvite(null);
     if (audio) join(invite.conversationId);
-    router.push(audio ? `/c/${invite.conversationId}` : `/c/${invite.conversationId}/duet`);
+    // Rooms have no chat screen: go to the player.
+    router.push(audio && !room ? `/c/${invite.conversationId}` : `/c/${invite.conversationId}/duet`);
   };
   return (
     <div
@@ -824,7 +845,7 @@ function DuetInviteBanner() {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13.5px] font-semibold">
-          {who.name.split(" ")[0]} wants to {audio ? "listen" : "watch"} with you
+          {who.name.split(" ")[0]} wants to {audio ? "listen" : "watch"} {room ? `in ${room.name}` : "with you"}
         </span>
         <span className="block truncate text-[12px] text-white/60">{invite.title}</span>
       </span>

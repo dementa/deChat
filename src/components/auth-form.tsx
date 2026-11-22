@@ -1,24 +1,25 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
-import { LIMITS } from "@/lib/types";
-import { PhoneVerify } from "./phone-verify";
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
-  const isSignup = mode === "signup";
+const ERRORS: Record<string, string> = {
+  google_off: "Google sign-in isn't set up on this server yet.",
+  google_failed: "Couldn't sign in with Google. Please try again.",
+  google_expired: "That took too long. Please try again.",
+  google_cancelled: "Google sign-in was cancelled.",
+};
+
+/** One button: Continue with Google. Older password accounts can still log in underneath. */
+export function AuthForm({ error: initialError, add }: { error?: string; add?: string }) {
+  const invite = add ? `?add=${encodeURIComponent(add)}` : "";
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", username: "", email: "", password: "" });
-  /** After signing up: add a phone so people who know you can find you. */
-  const [phoneStep, setPhoneStep] = useState(false);
-  const enterApp = () => {
-    router.replace(`/${inviteQuery()}`);
-    router.refresh();
-  };
-  const [error, setError] = useState("");
+  const [form, setForm] = useState({ username: "", password: "" });
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState(initialError ? (ERRORS[initialError] ?? "Something went wrong") : "");
   const [busy, setBusy] = useState(false);
-  // False in the server HTML; true once the page's code has loaded and the form can submit.
+  const [leaving, setLeaving] = useState(false);
+  // False in the server HTML; true once the page's code has loaded.
   const hydrated = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -32,10 +33,10 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     setError("");
     setBusy(true);
     try {
-      const res = await fetch(`/api/auth/${mode}`, {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(isSignup ? form : { username: form.username, password: form.password }),
+        body: JSON.stringify(form),
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) {
@@ -43,12 +44,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         setBusy(false);
         return;
       }
-      if (isSignup) {
-        setBusy(false);
-        setPhoneStep(true);
-        return;
-      }
-      enterApp();
+      router.replace(`/${invite}`);
+      router.refresh();
     } catch (err) {
       setError(
         err instanceof DOMException && err.name === "TimeoutError"
@@ -68,91 +65,26 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <header className="gradient-home rounded-b-[30px] px-6 pb-8 pt-[max(env(safe-area-inset-top),28px)] lg:rounded-[28px] lg:m-2 lg:pt-8">
           <p className="text-[13px] font-semibold tracking-wide text-white/80">deChat</p>
           <h1 className="mt-10 text-[40px] font-semibold leading-[1.02] tracking-[-0.035em]">
-            {isSignup ? (
-              <>
-                Join the
-                <br />
-                Conversation
-              </>
-            ) : (
-              <>
-                Let&apos;s Stay
-                <br />
-                Connected
-              </>
-            )}
+            Let&apos;s Stay
+            <br />
+            Connected
           </h1>
-          <p className="mt-3 text-[14px] text-white/80">{isSignup ? "Create an account to start chatting." : "Welcome back. Log in to your chats."}</p>
+          <p className="mt-3 text-[14px] text-white/80">Chat, call and play with the people you know.</p>
         </header>
 
-        {phoneStep ? (
-          <div className="flex flex-1 flex-col gap-3 px-6 pb-[max(env(safe-area-inset-bottom),28px)] pt-7">
-            <div className="px-1">
-              <p className="text-[17px] font-semibold">Add your phone number</p>
-              <p className="mt-1 text-[13px] leading-relaxed text-white/60">
-                deChat doesn&apos;t list people. Friends find you by your exact @username, or by your number if they have it.
-              </p>
-            </div>
-            <PhoneVerify onVerified={enterApp} />
-            <button onClick={enterApp} className="mt-auto pt-4 text-[13px] text-white/55 underline-offset-2 hover:underline lg:mt-2">
-              Skip for now
-            </button>
-          </div>
-        ) : (
-        <form onSubmit={submit} className="flex flex-1 flex-col gap-3 px-6 pb-[max(env(safe-area-inset-bottom),28px)] pt-7">
-          {isSignup && (
-            <input
-              className={field}
-              placeholder="Your name"
-              autoComplete="name"
-              required
-              maxLength={LIMITS.nameMax}
-              value={form.name}
-              onChange={set("name")}
-              aria-label="Your name"
-            />
-          )}
-          <input
-            className={field}
-            placeholder="Username"
-            autoComplete="username"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            required
-            minLength={3}
-            maxLength={20}
-            pattern={isSignup ? "[A-Za-z0-9_.]{3,20}" : undefined}
-            title={isSignup ? "3–20 letters, numbers, _ or ." : undefined}
-            value={form.username}
-            onChange={set("username")}
-            aria-label="Username"
-          />
-          {isSignup && (
-            <input
-              className={field}
-              type="email"
-              placeholder="Email"
-              autoComplete="email"
-              autoCapitalize="none"
-              required
-              maxLength={254}
-              value={form.email}
-              onChange={set("email")}
-              aria-label="Email"
-            />
-          )}
-          <input
-            className={field}
-            type="password"
-            placeholder={isSignup ? `Password (min ${LIMITS.passwordMin} characters)` : "Password"}
-            autoComplete={isSignup ? "new-password" : "current-password"}
-            required
-            minLength={isSignup ? LIMITS.passwordMin : 1}
-            value={form.password}
-            onChange={set("password")}
-            aria-label="Password"
-          />
+        <div className="flex flex-1 flex-col gap-3 px-6 pb-[max(env(safe-area-inset-bottom),28px)] pt-7">
+          <a
+            href={`/api/auth/google${invite}`}
+            onClick={() => setLeaving(true)}
+            aria-disabled={leaving}
+            className={`flex h-12 items-center justify-center gap-3 rounded-full bg-white text-[15px] font-semibold text-black transition hover:bg-white/90 active:scale-[0.99] ${leaving ? "pointer-events-none opacity-60" : ""}`}
+          >
+            <GoogleLogo />
+            {leaving ? "Opening Google…" : "Continue with Google"}
+          </a>
+          <p className="px-2 text-center text-[12px] leading-relaxed text-white/45">
+            New or returning, it&apos;s the same button. Already have an account with the same email? You&apos;ll land right in it.
+          </p>
 
           {error && (
             <p role="alert" className="rounded-2xl bg-red-500/10 px-4 py-2.5 text-[13px] text-red-200 ring-1 ring-red-400/20">
@@ -160,35 +92,73 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             </p>
           )}
 
-          <button
-            disabled={busy || !hydrated}
-            className="mt-2 h-12 rounded-full bg-white text-[15px] font-semibold text-black transition hover:bg-white/90 active:scale-[0.99] disabled:opacity-60"
-          >
-            {!hydrated ? "Loading…" : busy ? (isSignup ? "Creating account…" : "Logging in…") : isSignup ? "Create account" : "Log in"}
-          </button>
-
-          <p className="mt-auto pt-6 text-center text-[13px] text-white/50 lg:mt-3 lg:pt-3">
-            {isSignup ? "Already have an account? " : "New here? "}
-            <Link
-              href={isSignup ? "/login" : "/signup"}
-              onClick={(e) => {
-                if (!inviteQuery()) return;
-                e.preventDefault();
-                router.push(`${isSignup ? "/login" : "/signup"}${inviteQuery()}`);
-              }}
-              className="font-medium text-[var(--accent)] hover:underline">
-              {isSignup ? "Log in" : "Create an account"}
-            </Link>
+          {showPassword ? (
+            <form onSubmit={submit} className="mt-4 flex flex-col gap-3 border-t border-white/10 pt-5">
+              <p className="px-1 text-[12.5px] text-white/55">Log in with your old username and password</p>
+              <input
+                className={field}
+                placeholder="Username"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                required
+                value={form.username}
+                onChange={set("username")}
+                aria-label="Username"
+              />
+              <input
+                className={field}
+                type="password"
+                placeholder="Password"
+                autoComplete="current-password"
+                required
+                value={form.password}
+                onChange={set("password")}
+                aria-label="Password"
+              />
+              <button
+                disabled={busy || !hydrated}
+                className="h-12 rounded-full bg-white/10 text-[15px] font-semibold text-white ring-1 ring-white/15 transition hover:bg-white/15 disabled:opacity-60"
+              >
+                {busy ? "Logging in…" : "Log in"}
+              </button>
+              <p className="px-2 text-center text-[12px] text-white/45">
+                You’ll be asked to attach your Gmail account next.
+              </p>
+            </form>
+          ) : (
+            <button
+              onClick={() => setShowPassword(true)}
+              className="mt-auto pt-6 text-[13px] text-white/50 underline-offset-2 hover:underline lg:mt-3 lg:pt-3"
+            >
+              Log in with username and password
+            </button>
+          )}
+          <p className="pt-4 text-center text-[11.5px] text-white/40">
+            By continuing you agree to our{" "}
+            <a href="/terms" className="underline underline-offset-2 hover:text-white/70">
+              Terms
+            </a>{" "}
+            and{" "}
+            <a href="/privacy" className="underline underline-offset-2 hover:text-white/70">
+              Privacy Policy
+            </a>
+            .
           </p>
-        </form>
-        )}
+        </div>
       </div>
     </main>
   );
 }
 
-/** "?add=username" when the visitor arrived through someone's invite link. */
-function inviteQuery() {
-  const add = new URLSearchParams(window.location.search).get("add");
-  return add ? `?add=${encodeURIComponent(add)}` : "";
+function GoogleLogo() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-5 w-5" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  );
 }

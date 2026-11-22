@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { uuid } from "@/lib/format";
-import { disablePush } from "./notifications";
-import { LIMITS, type Circle, type ConversationSummary, type Duet, type DuetMedia, type FileMeta, type ReplyQuote, type Message, type ServerEvent, type Sticker, type User } from "@/lib/types";
+import { clearNotifications, disablePush } from "./notifications";
+import { LIMITS, type Circle, type ConversationSummary, type Duet, type DuetMedia, type FileMeta, type ReplyQuote, type Message, type ServerEvent, type Sticker, type User, type DuetRoom } from "@/lib/types";
 
 export type DuetAction =
   | { action: "start" | "queue"; fileId: string }
@@ -38,10 +38,19 @@ type ChatState = {
   duets: Record<string, Duet | null | undefined>;
   /** Songs and videos played in each chat's Duet, newest first. */
   duetLibrary: Record<string, DuetMedia[] | undefined>;
+  /** Group Duet rooms I'm in. */
+  rooms: DuetRoom[];
+  roomsLoaded: boolean;
+  createRoom: (name: string, members: string[]) => Promise<DuetRoom>;
+  addToRoom: (roomId: string, members: string[]) => Promise<void>;
+  renameRoom: (roomId: string, name: string) => Promise<void>;
+  leaveRoom: (roomId: string) => Promise<void>;
 
   loadMessages: (conversationId: string) => Promise<void>;
   send: (conversationId: string, text: string, replyTo?: Message | null) => void;
   sendSticker: (conversationId: string, sticker: Sticker, replyTo?: Message | null) => void;
+  /** Send a file that's already uploaded (from My files): no upload, same bytes. */
+  sendExisting: (conversationId: string, file: FileMeta, caption?: string, replyTo?: Message | null) => void;
   sendFile: (
     conversationId: string,
     file: File,
@@ -143,6 +152,8 @@ export const useChatStore = create<ChatState>()((set, get) => {
       if (pending) {
         pending.fileId ??= (await uploadFile(msg.conversationId, pending.file, msg.file, (progress) => patchMessage(msg, { progress }))).id;
         fileId = pending.fileId;
+      } else if (msg.file?.id) {
+        fileId = msg.file.id; // a reused file: already on the server
       }
       const { message } = await api<{ message: Message }>(`/api/conversations/${msg.conversationId}/messages`, {
         method: "POST",
@@ -176,6 +187,27 @@ export const useChatStore = create<ChatState>()((set, get) => {
     uploadError: "",
     duets: {},
     duetLibrary: {},
+    rooms: [],
+    roomsLoaded: false,
+
+    createRoom: async (name, members) => {
+      const { room } = await api<{ room: DuetRoom }>("/api/rooms", { method: "POST", body: JSON.stringify({ name, members }) });
+      set((s) => ({ rooms: [room, ...s.rooms.filter((r) => r.id !== room.id)] }));
+      refreshConversations().catch(() => {});
+      return room;
+    },
+    addToRoom: async (roomId, members) => {
+      const { room } = await api<{ room: DuetRoom }>(`/api/rooms/${roomId}`, { method: "PATCH", body: JSON.stringify({ add: members }) });
+      set((s) => ({ rooms: s.rooms.map((r) => (r.id === room.id ? room : r)) }));
+    },
+    renameRoom: async (roomId, name) => {
+      const { room } = await api<{ room: DuetRoom }>(`/api/rooms/${roomId}`, { method: "PATCH", body: JSON.stringify({ name }) });
+      set((s) => ({ rooms: s.rooms.map((r) => (r.id === room.id ? room : r)) }));
+    },
+    leaveRoom: async (roomId) => {
+      await api(`/api/rooms/${roomId}`, { method: "DELETE" });
+      set((s) => ({ rooms: s.rooms.filter((r) => r.id !== roomId), conversations: s.conversations.filter((c) => c.id !== roomId) }));
+    },
 
     loadMessages: async (conversationId) => {
       if (loadedThreads.has(conversationId)) return;
@@ -258,6 +290,22 @@ export const useChatStore = create<ChatState>()((set, get) => {
       void post(msg);
     },
 
+    sendExisting: (conversationId, file, caption = "", replyTo) => {
+      const msg: Message = {
+        id: uuid(),
+        conversationId,
+        senderId: get().me.id,
+        text: caption,
+        createdAt: Date.now(),
+        status: "sending",
+        file,
+        replyTo: quoteOf(replyTo),
+      };
+      setThread(conversationId, (list) => [...list, msg]);
+      showInList(msg);
+      void post(msg);
+    },
+
     retry: (msg) => {
       const again = { ...msg, status: "sending" as const, createdAt: Date.now(), progress: msg.file ? 0 : undefined };
       setThread(msg.conversationId, (list) => list.filter((m) => m.id !== msg.id).concat(again));
@@ -267,6 +315,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     clearUploadError: () => set({ uploadError: "" }),
 
     markRead: (conversationId) => {
+      clearNotifications(conversationId);
       set((s) => ({ conversations: s.conversations.map((c) => (c.id === conversationId && c.unread ? { ...c, unread: 0 } : c)) }));
       api(`/api/conversations/${conversationId}/read`, { method: "POST" }).catch(() => {});
     },
@@ -464,9 +513,22 @@ async function refreshDuets() {
   Object.entries(res.duets).forEach(([id, d]) => applyDuet(id, d));
 }
 
+async function refreshRooms() {
+  const { rooms } = await api<{ rooms: DuetRoom[] }>("/api/rooms");
+  store.setState({ rooms, roomsLoaded: true });
+}
+
 async function refreshConversations() {
   const { conversations } = await api<{ conversations: ConversationSummary[] }>("/api/conversations");
-  store.setState({ conversations: sortConversations(conversations), loaded: true });
+  // The chat on screen is read, even if this list was fetched a moment before the "read" landed
+  // (e.g. the app was just opened from a notification).
+  const open = activeChat && document.visibilityState === "visible" ? activeChat : null;
+  const stale = open ? conversations.find((c) => c.id === open && c.unread) : undefined;
+  store.setState({
+    conversations: sortConversations(stale ? conversations.map((c) => (c.id === open ? { ...c, unread: 0 } : c)) : conversations),
+    loaded: true,
+  });
+  if (stale) store.getState().markRead(stale.id);
 }
 
 async function fetchThread(conversationId: string) {
@@ -492,6 +554,7 @@ function handleEvent(event: ServerEvent) {
         // Reconnected: catch up on anything missed while offline.
         refreshConversations().catch(() => {});
         refreshCircle().catch(() => {});
+        refreshRooms().catch(() => {});
         loadedThreads.forEach((id) => fetchThread(id).catch(() => {}));
         refreshDuets().catch(() => {});
       }
@@ -550,6 +613,11 @@ function handleEvent(event: ServerEvent) {
     case "circle":
       refreshCircle().catch(() => {});
       break;
+    case "rooms":
+      // A group was created, renamed, or its people changed: its row in the chat list too.
+      refreshRooms().catch(() => {});
+      refreshConversations().catch(() => {});
+      break;
     case "user": {
       // Someone (maybe me, on another device) changed their name, username or photo.
       const u = event.user;
@@ -559,7 +627,10 @@ function handleEvent(event: ServerEvent) {
       }
       const swap = (list: User[]) => list.map((x) => (x.id === u.id ? u : x));
       store.setState((x) => ({
-        conversations: x.conversations.map((c) => (c.other.id === u.id ? { ...c, other: u } : c)),
+        conversations: x.conversations.map((c) =>
+          c.members ? { ...c, members: swap(c.members) } : c.other.id === u.id ? { ...c, other: u } : c,
+        ),
+        rooms: x.rooms.map((r) => ({ ...r, members: swap(r.members) })),
       }));
       setCircle({ circle: swap(s.circle.circle), incoming: swap(s.circle.incoming), outgoing: swap(s.circle.outgoing) });
       break;
@@ -581,6 +652,8 @@ function handleEvent(event: ServerEvent) {
           return event.userId === me.id ? { ...c, unread: 0 } : { ...c, otherLastReadAt: event.at };
         }),
       }));
+      // Read on another device: its notifications go away here too.
+      if (event.userId === me.id) clearNotifications(event.conversationId);
       break;
   }
   eventListeners.forEach((fn) => fn(event));
@@ -600,6 +673,7 @@ export function ChatProvider({ me, children }: { me: User; children: React.React
   useEffect(() => {
     refreshConversations().catch(() => {});
     refreshCircle().catch(() => {});
+    refreshRooms().catch(() => {});
     refreshDuets().catch(() => {});
     firstHello = true;
     let gotStreamData = false;
@@ -795,4 +869,23 @@ export function measure(file: File, url: string): Promise<{ width?: number; heig
       v.src = url;
     } else finish();
   });
+}
+
+/**
+ * Who a Duet is with: a 1:1 chat's other person, or a room's other members.
+ * `label` is the person's name for a chat, or the room's name.
+ */
+export function useDuetPeople(conversationId: string | null | undefined) {
+  // Select stable objects from the store, then derive (a fresh array inside the selector would loop).
+  const { meId, room, conversation } = useChatStore(
+    useShallow((s) => ({
+      meId: s.me.id,
+      room: conversationId ? (s.rooms.find((r) => r.id === conversationId) ?? null) : null,
+      conversation: conversationId ? (s.conversations.find((x) => x.id === conversationId) ?? null) : null,
+    })),
+  );
+  return useMemo(() => {
+    if (room) return { label: room.name, people: room.members.filter((u) => u.id !== meId), room, found: true };
+    return { label: conversation?.other.name ?? "", people: conversation ? [conversation.other] : [], room: null, found: !!conversation };
+  }, [room, conversation, meId]);
 }

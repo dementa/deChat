@@ -76,13 +76,13 @@ export function AccountSheet({
     "h-12 w-full rounded-full bg-[#0f0f10] px-5 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-stretch sm:justify-end sm:p-0" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Phone and email"
         onClick={(e) => e.stopPropagation()}
-        className="no-scrollbar max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-[#0d0d0f] px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-5 ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
+        className="side-sheet no-scrollbar max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-[#0d0d0f] px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-5 ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-[20px] font-semibold tracking-[-0.02em]">Phone & email</h2>
@@ -93,6 +93,21 @@ export function AccountSheet({
         <p className="mt-1 text-[12.5px] leading-relaxed text-white/55">
           Only you see these. People who already have your number can find you with it; deChat never lists or shows it.
         </p>
+
+        <h3 className="mt-6 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Log in</h3>
+        <div className="mt-2 flex items-center gap-3 rounded-2xl bg-white/[0.05] px-4 py-3 ring-1 ring-white/10">
+          <span className="flex-1">
+            <span className="block text-[15px] font-medium">Google</span>
+            <span className={`block text-[12px] ${account?.google ? "text-[var(--accent)]" : "text-white/50"}`}>
+              {!account ? "" : account.google ? "Connected ✓" : "Log in with one tap instead of a password"}
+            </span>
+          </span>
+          {account && !account.google && (
+            <a href="/api/auth/google?link=1" className="rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-black">
+              Connect
+            </a>
+          )}
+        </div>
 
         <h3 className="mt-6 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Phone</h3>
         <div className="mt-2">

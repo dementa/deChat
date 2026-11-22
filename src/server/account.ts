@@ -23,11 +23,13 @@ export class AccountError extends Error {
   }
 }
 
-export type Account = { email: string | null; phone: string | null };
+export type Account = { email: string | null; phone: string | null; google: boolean };
 
 export function getAccount(userId: string): Account {
-  const r = db.prepare("SELECT email, phone FROM users WHERE id = ?").get(userId) as Account | undefined;
-  return { email: r?.email ?? null, phone: r?.phone ?? null };
+  const r = db.prepare("SELECT email, phone, google_sub FROM users WHERE id = ?").get(userId) as
+    | { email: string | null; phone: string | null; google_sub: string | null }
+    | undefined;
+  return { email: r?.email ?? null, phone: r?.phone ?? null, google: !!r?.google_sub };
 }
 
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;

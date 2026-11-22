@@ -55,12 +55,23 @@ export const EDIT_WINDOW_MS = 24 * 3600_000;
 
 export type ConversationSummary = {
   id: string;
+  /** "group": several people (a room with a chat). Missing on older data means "dm". */
+  kind?: "dm" | "group";
+  /**
+   * The other person in a 1:1 chat. In a group: a stand-in with the group's id and name,
+   * so lists can show it like a person.
+   */
   other: User;
+  /** Group only: everyone in it, me included. */
+  members?: User[];
   lastMessage: Message | null;
   lastMessageAt: number;
   unread: number;
   otherLastReadAt: number;
 };
+
+/** A group Duet room: several people listening or watching together (no text chat). */
+export type DuetRoom = { id: string; name: string; createdBy: string; members: User[] };
 
 /** "youtube": a YouTube video played in YouTube's embedded player; its `fileId` is the YouTube video id. */
 export type DuetKind = "audio" | "video" | "youtube";
@@ -121,6 +132,7 @@ export type ServerEvent =
   | { type: "typing"; conversationId: string; userId: string }
   | { type: "read"; conversationId: string; userId: string; at: number }
   | { type: "circle" }
+  | { type: "rooms" }
   | { type: "user"; user: User }
   | { type: "call"; signal: CallSignal }
   | { type: "duet"; conversationId: string; duet: Duet | null; serverNow: number }

@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { serve } from "@/server/blobs";
 import { error, json, withUser } from "@/server/http";
 import { forgetSticker, getSticker, saveSticker, StickerError, stickerPath } from "@/server/stickers";
 
@@ -10,16 +11,19 @@ export async function GET(_req: Request, ctx: Ctx) {
   return withUser(async () => {
     const s = getSticker(id);
     if (!s || id.startsWith("b:")) return error("Not found", 404);
-    const bytes = await readFile(stickerPath(id)).catch(() => null);
-    if (!bytes) return error("Not found", 404);
-    return new Response(bytes, {
-      headers: {
-        "Content-Type": s.type,
-        "Cache-Control": "private, max-age=31536000, immutable",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-      },
-    });
+    const res = await serve(`stickers/${id}`, {
+      type: s.type,
+      local: async () =>
+        new Response(new Uint8Array(await readFile(/*turbopackIgnore: true*/ stickerPath(id))), {
+          headers: {
+            "Content-Type": s.type,
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+          },
+        }),
+    }).catch(() => null);
+    return res ?? error("Not found", 404);
   });
 }
 

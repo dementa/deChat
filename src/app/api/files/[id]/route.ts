@@ -1,16 +1,16 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
-import { isMember } from "@/server/chat";
-import { filePath, getFile, isInline } from "@/server/files";
+import { canAccessFile, filePath, getFile, isInline } from "@/server/files";
+import { serve } from "@/server/blobs";
 import { error, withUser } from "@/server/http";
 
-/** Serve an attachment to members of its chat. Supports Range so video can seek. */
+/** Serve an attachment to anyone who can see it (see canAccessFile). Supports Range so video can seek. */
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/files/[id]">) {
   const { id } = await ctx.params;
   return withUser((user) => {
     const file = getFile(id);
-    if (!file || !isMember(user.id, file.conversation_id)) return error("File not found", 404);
+    if (!file || !canAccessFile(user.id, file.id)) return error("File not found", 404);
 
     const download = req.nextUrl.searchParams.has("download") || !isInline(file.type);
     const headers = new Headers({
@@ -21,6 +21,15 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/files/[id]">
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; sandbox",
     });
+
+    // Moved to R2: send the browser straight there (R2 handles Range for video seeking).
+    if (!existsSync(filePath(file.id))) {
+      return serve(`files/${file.id}`, {
+        type: isInline(file.type) ? file.type : "application/octet-stream",
+        disposition: headers.get("Content-Disposition")!,
+        local: async () => error("File not found", 404),
+      }).then((r) => r ?? error("File not found", 404));
+    }
 
     let start = 0;
     let end = file.size - 1;
@@ -41,7 +50,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/files/[id]">
     }
     headers.set("Content-Length", String(end - start + 1));
 
-    const stream = createReadStream(filePath(file.id), { start, end });
+    const stream = createReadStream(/*turbopackIgnore: true*/ filePath(file.id), { start, end });
     return new Response(Readable.toWeb(stream) as ReadableStream, { status, headers });
   });
 }

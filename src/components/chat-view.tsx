@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Avatar } from "./avatar";
+import { Avatar, GroupAvatar } from "./avatar";
+import { RoomSheet } from "./room-sheets";
+import { MyFilesSheet } from "./my-files";
 import { useShallow } from "zustand/react/shallow";
 import { isTyping, useChatStore, useNow } from "./chat-store";
 import { startCall } from "./call";
@@ -43,7 +45,13 @@ export function ChatView({ id }: { id: string }) {
   const typingUntil = useChatStore((s) => s.typing[id]);
   const uploadError = useChatStore((s) => s.uploadError);
   const duetOn = useChatStore((s) => !!s.duets[id]);
-  const otherId = conversation?.other.id;
+  // A group chat: several people. `room` has its members for the people sheet.
+  const group = conversation?.kind === "group";
+  const room = useChatStore((s) => s.rooms.find((r) => r.id === id));
+  const [roomSheet, setRoomSheet] = useState(false);
+  /** "My files": send something already uploaded. */
+  const [reusing, setReusing] = useState(false);
+  const otherId = group ? undefined : conversation?.other.id;
   const isOnline = useChatStore((s) => (otherId ? s.online.has(otherId) : false));
   const { circleLoaded, inCircle, incoming, outgoing } = useChatStore(
     useShallow((s) => ({
@@ -139,7 +147,15 @@ export function ChatView({ id }: { id: string }) {
   }
 
   const other = conversation?.other;
-  const allowed = !other || !circleLoaded || inCircle;
+  const allowed = group || !other || !circleLoaded || inCircle;
+  const members = conversation?.members ?? [];
+  /** First name of whoever sent a message ("You" for me). */
+  const nameOf = (userId: string) =>
+    userId === me.id
+      ? "You"
+      : group
+        ? (members.find((u) => u.id === userId)?.name.split(" ")[0] ?? "Someone")
+        : (other?.name.split(" ")[0] ?? "");
   const [first, ...rest] = (other?.name ?? "").split(" ");
   const lastSeenId = lastMine(
     thread,
@@ -173,6 +189,19 @@ export function ChatView({ id }: { id: string }) {
           </p>
         </div>
       )}
+      {roomSheet && room && <RoomSheet room={room} onClose={() => setRoomSheet(false)} />}
+      {reusing && (
+        <MyFilesSheet
+          title="Send from my files"
+          onClose={() => setReusing(false)}
+          onPick={(f) => {
+            setReusing(false);
+            const reply = context?.kind === "reply" ? context.message : null;
+            if (reply) setContext(null);
+            useChatStore.getState().sendExisting(id, f, "", reply);
+          }}
+        />
+      )}
       <div className="gradient-chat relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[30px] lg:mx-3 lg:mt-3 lg:rounded-[28px]">
         {duetOn && <DuetReactions conversationId={id} rise={-360} />}
         <header className="flex shrink-0 flex-wrap items-start gap-x-3 px-4 pb-3 pt-[max(env(safe-area-inset-top),16px)] lg:px-6 lg:pt-5">
@@ -183,7 +212,21 @@ export function ChatView({ id }: { id: string }) {
           >
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          {other ? (
+          {other && group ? (
+            <>
+              <button onClick={() => room && setRoomSheet(true)} aria-label="Group info" className="mt-0.5 shrink-0">
+                <GroupAvatar members={members} meId={me.id} size={38} />
+              </button>
+              <button onClick={() => room && setRoomSheet(true)} className="min-w-0 flex-1 text-left">
+                <h1 className="truncate text-[26px] font-semibold leading-[1.05] tracking-[-0.035em]">{other.name}</h1>
+                {!duetOn && (
+                  <p className="mt-1 truncate text-[11.5px] text-white/70">
+                    {typingNow ? "typing…" : members.map((u) => (u.id === me.id ? "You" : u.name.split(" ")[0])).join(", ")}
+                  </p>
+                )}
+              </button>
+            </>
+          ) : other ? (
             <>
               <Avatar
                 user={other}
@@ -212,6 +255,10 @@ export function ChatView({ id }: { id: string }) {
                   </p>
                 )}
               </div>
+            </>
+          ) : null}
+          {other ? (
+            <>
               {allowed && duetOn && (
                 // The song sits in the status line under the name, running under the buttons too,
                 // so the chat keeps the whole screen.
@@ -240,10 +287,10 @@ export function ChatView({ id }: { id: string }) {
                 <HeadphonesIcon className="h-4 w-4" />
               </button>
             )}
-            {[
+            {(group ? [] : [
               { label: "Voice call", Icon: PhoneIcon },
               { label: "Video call", Icon: VideoIcon },
-            ].map(({ label, Icon }) => (
+            ]).map(({ label, Icon }) => (
               <button
                 key={label}
                 aria-label={label}
@@ -296,7 +343,14 @@ export function ChatView({ id }: { id: string }) {
                 Loading messages…
               </p>
             )}
-            {thread?.length === 0 && other && (
+            {thread?.length === 0 && other && group && (
+              <div className="py-16 text-center">
+                <GroupAvatar members={members} meId={me.id} size={64} className="mx-auto" />
+                <p className="mt-3 text-[15px] font-semibold">This is the start of {other.name}</p>
+                <p className="mt-1 text-sm text-white/70">Say hi to everyone 👋 or start a Duet together</p>
+              </div>
+            )}
+            {thread?.length === 0 && other && !group && (
               <div className="py-16 text-center">
                 <Avatar user={other} size={64} className="mx-auto" />
                 <p className="mt-3 text-[15px] font-semibold">
@@ -315,6 +369,8 @@ export function ChatView({ id }: { id: string }) {
                 !newDay &&
                 prev?.senderId === m.senderId &&
                 m.createdAt - prev.createdAt < 5 * 60_000;
+              // Groups: the sender's name above each run of their messages.
+              const showName = group && m.senderId !== me.id && !grouped;
               return (
                 <Fragment key={m.id}>
                   {newDay && (
@@ -324,14 +380,15 @@ export function ChatView({ id }: { id: string }) {
                       </span>
                     </div>
                   )}
+                  {showName && <p className="ml-1 mt-4 text-[11.5px] font-medium text-white/65">{nameOf(m.senderId)}</p>}
                   <Bubble
                     message={m}
                     mine={m.senderId === me.id}
-                    grouped={grouped}
+                    grouped={grouped || showName}
                     seen={m.id === lastSeenId}
                     onRetry={() => retry(m)}
-                    onCallBack={other && allowed ? () => void startCall(id, other) : undefined}
-                    nameOf={(userId) => (userId === me.id ? "You" : (other?.name.split(" ")[0] ?? ""))}
+                    onCallBack={other && allowed && !group ? () => void startCall(id, other) : undefined}
+                    nameOf={nameOf}
                     onReply={allowed && !m.status ? () => setContext({ kind: "reply", message: m }) : undefined}
                     onEdit={
                       allowed && m.senderId === me.id && !m.status && !m.sticker && now - m.createdAt < EDIT_WINDOW_MS
@@ -368,7 +425,7 @@ export function ChatView({ id }: { id: string }) {
       {allowed ? (
         <Composer
           context={context}
-          contextName={context && context.message.senderId === me.id ? "yourself" : (other?.name.split(" ")[0] ?? "")}
+          contextName={context && context.message.senderId === me.id ? "yourself" : context ? nameOf(context.message.senderId) : ""}
           onCancelContext={() => setContext(null)}
           onSend={(text) => {
             const ctx = context;
@@ -388,6 +445,7 @@ export function ChatView({ id }: { id: string }) {
             setContext(null);
             void sendFile(id, note.file, "", { duration: note.duration, waveform: note.waveform }, reply);
           }}
+          onReuse={() => setReusing(true)}
           onSticker={(st) => {
             const reply = context?.kind === "reply" ? context.message : null;
             setContext(null);
@@ -645,7 +703,10 @@ function Composer({
   onVoice,
   onSticker,
   onError,
+  onReuse,
 }: {
+  /** Open "My files" to send something already uploaded. */
+  onReuse: () => void;
   context: ComposerContext;
   contextName: string;
   onCancelContext: () => void;
@@ -661,6 +722,7 @@ function Composer({
 }) {
   const [draft, setDraft] = useState("");
   const [picking, setPicking] = useState(false);
+  const [attachMenu, setAttachMenu] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   /** Put an emoji where the cursor is. */
   const insertEmoji = (emoji: string) => {
@@ -783,12 +845,43 @@ function Composer({
           onSend={sendVoice}
         />
       ) : (
-        <div className="mx-auto flex min-h-[46px] max-w-3xl items-end rounded-[24px] bg-[#0f0f10] py-1.5 pl-1.5 pr-1.5 ring-1 ring-white/15 focus-within:ring-white/30">
+        <div className="relative mx-auto flex min-h-[46px] max-w-3xl items-end rounded-[24px] bg-[#0f0f10] py-1.5 pl-1.5 pr-1.5 ring-1 ring-white/15 focus-within:ring-white/30">
+          {attachMenu && (
+            <>
+              <button type="button" aria-label="Close menu" className="fixed inset-0 z-20 cursor-default" onClick={() => setAttachMenu(false)} />
+              <div role="menu" className="absolute bottom-[calc(100%+8px)] left-0 z-30 w-56 overflow-hidden rounded-2xl bg-[#1a1a1d] p-1 shadow-2xl ring-1 ring-white/12 animate-[pop-in_150ms_ease-out]">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAttachMenu(false);
+                    picker.current?.click();
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] hover:bg-white/[0.07]"
+                >
+                  <PaperclipIcon className="h-4 w-4 text-white/70" /> Upload from device
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAttachMenu(false);
+                    onReuse();
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] hover:bg-white/[0.07]"
+                >
+                  <span className="w-4 text-center text-[15px] leading-none">🗂️</span> From my files
+                </button>
+              </div>
+            </>
+          )}
           <button
             type="button"
-            onClick={() => picker.current?.click()}
+            onClick={() => setAttachMenu((v) => !v)}
             disabled={disabled}
             aria-label="Attach files"
+            aria-haspopup="menu"
+            aria-expanded={attachMenu}
             className="grid h-[34px] w-[38px] shrink-0 place-items-center rounded-full text-white/70 transition hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
           >
             <PaperclipIcon className="h-[18px] w-[18px]" />

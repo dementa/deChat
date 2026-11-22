@@ -225,13 +225,13 @@ export function NewChat({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-stretch sm:justify-end sm:p-0" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="My circle"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[85dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[#0d0d0f] ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:h-[620px] sm:max-w-md sm:rounded-[28px]"
+        className="side-sheet flex h-[85dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[#0d0d0f] ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:h-[620px] sm:max-w-md sm:rounded-[28px]"
       >
         {content}
       </div>

@@ -54,6 +54,16 @@ async function subscribe() {
   });
 }
 
+/** Close this chat's notifications on this device (it was just read, here or elsewhere). */
+export function clearNotifications(conversationId: string) {
+  if (!pushSupported()) return;
+  navigator.serviceWorker
+    .getRegistration()
+    .then((reg) => reg?.getNotifications({ tag: `chat-${conversationId}` }))
+    .then((list) => list?.forEach((n) => n.close()))
+    .catch(() => {});
+}
+
 /** Ask permission (must run from a tap) and register this device. */
 export async function enablePush(): Promise<PushState> {
   if (!pushSupported()) return "unsupported";
@@ -121,8 +131,21 @@ export function NotificationPrompt() {
 
   useEffect(() => {
     if (!pushSupported()) return;
-    // Already allowed: make sure this device is registered for the signed-in user.
-    if (Notification.permission === "granted" && !isOff()) subscribe().catch((e) => console.warn("[push] re-register failed:", e));
+    // Already allowed: make sure this device is registered for the signed-in user. Again whenever
+    // the app comes back to the front (an installed app is resumed, not reloaded), because the
+    // browser can drop or rotate a subscription while it sleeps.
+    let lastSync = 0;
+    const sync = () => {
+      if (Notification.permission !== "granted" || isOff() || document.visibilityState !== "visible") return;
+      if (Date.now() - lastSync < 10 * 60_000) return;
+      lastSync = Date.now();
+      subscribe().catch((e) => {
+        lastSync = 0;
+        console.warn("[push] re-register failed:", e);
+      });
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
 
     // A notification was tapped while the app was open in the background.
     const onMessage = (e: MessageEvent) => {
@@ -138,6 +161,7 @@ export function NotificationPrompt() {
     }, 3000);
     return () => {
       window.clearTimeout(t);
+      document.removeEventListener("visibilitychange", sync);
       navigator.serviceWorker.removeEventListener("message", onMessage);
     };
   }, [router]);

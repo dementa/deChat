@@ -1,5 +1,5 @@
 import "server-only";
-import { isMember, otherMember } from "./chat";
+import { isMember, isRoom, otherMember } from "./chat";
 import { inCircle } from "./circle";
 import { saveUpload, sweepOrphans, TooLarge } from "./files";
 import { error, json } from "./http";
@@ -21,8 +21,11 @@ export async function handleUpload(
   after?: (file: FileMeta) => void,
 ) {
   if (!isMember(user.id, conversationId)) return error("Chat not found", 404);
-  const other = otherMember(user.id, conversationId);
-  if (!other || !inCircle(user.id, other)) return error("You can only message people in your circle", 403);
+  // Rooms: any member may add songs/videos. 1:1 chats: only with people in my circle.
+  if (!isRoom(conversationId)) {
+    const other = otherMember(user.id, conversationId);
+    if (!other || !inCircle(user.id, other)) return error("You can only message people in your circle", 403);
+  }
   const limit = max >= 1024 ** 3 ? `${Math.round(max / 1024 ** 3)} GB` : `${Math.round(max / 1024 ** 2)} MB`;
   if (Number(req.headers.get("content-length") ?? 0) > max) return error(`Files are limited to ${limit}`, 413);
   if (!req.body) return error("No file", 400);

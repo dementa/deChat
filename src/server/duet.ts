@@ -376,9 +376,11 @@ export const isInLibrary = (conversationId: string, fileId: string) =>
 async function sweepVideos() {
   const old = db
     .prepare(
+      // Not played in ANY chat for two weeks (a video can be reused in several), and never sent as a message.
       `SELECT d.file_id AS id FROM duet_media d JOIN files f ON f.id = d.file_id
-        WHERE f.type LIKE 'video/%' AND d.at < ?
-          AND d.file_id NOT IN (SELECT file_id FROM messages WHERE file_id IS NOT NULL)`,
+        WHERE f.type LIKE 'video/%'
+          AND d.file_id NOT IN (SELECT file_id FROM messages WHERE file_id IS NOT NULL)
+        GROUP BY d.file_id HAVING MAX(d.at) < ?`,
     )
     .all(Date.now() - VIDEO_KEEP_MS) as { id: string }[];
   const busy = duets.inUse();

@@ -1,4 +1,4 @@
-import { createMessage, isMember, listMessages, memberIds, otherMember } from "@/server/chat";
+import { createMessage, groupName, isMember, listMessages, memberIds, otherMember } from "@/server/chat";
 import { inCircle } from "@/server/circle";
 import { claimableFile } from "@/server/files";
 import { getSticker } from "@/server/stickers";
@@ -22,8 +22,15 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   return withUser(async (user) => {
     if (!isMember(user.id, id)) return error("Chat not found", 404);
-    const other = otherMember(user.id, id);
-    if (!other || !inCircle(user.id, other)) return error("You can only message people in your circle", 403);
+    // A group: everyone else in it. A 1:1 chat: the other person, who must be in my circle.
+    const group = groupName(id);
+    let others: string[];
+    if (group !== null) others = memberIds(id).filter((m) => m !== user.id);
+    else {
+      const other = otherMember(user.id, id);
+      if (!other || !inCircle(user.id, other)) return error("You can only message people in your circle", 403);
+      others = [other];
+    }
     const body = await readJson(req);
     const text = String(body.text ?? "").trim();
     const file = body.fileId ? claimableFile(body.fileId, user.id, id) : null;
@@ -39,9 +46,9 @@ export async function POST(req: Request, ctx: Ctx) {
       ? createMessage(user.id, id, "", body.id, null, body.replyTo, sticker)
       : createMessage(user.id, id, text, body.id, file, body.replyTo);
     hub.publish(memberIds(id), { type: "message", message });
-    pushTo([other], () => ({
-      title: user.name,
-      body: previewText(message).slice(0, 180),
+    pushTo(others, () => ({
+      title: group ?? user.name,
+      body: (group !== null ? `${user.name.split(" ")[0]}: ${previewText(message)}` : previewText(message)).slice(0, 180),
       url: `/c/${id}`,
       tag: `chat-${id}`,
     }));

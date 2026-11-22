@@ -9,7 +9,7 @@ import { DATA_DIR, db } from "./db";
  * so subscriptions survive redeploys with no manual setup.
  */
 function loadKeys() {
-  const file = path.join(DATA_DIR, "vapid.json");
+  const file = path.join(/*turbopackIgnore: true*/ DATA_DIR, "vapid.json");
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as { publicKey: string; privateKey: string };
   const keys = webpush.generateVAPIDKeys();
   writeFileSync(file, JSON.stringify(keys), { mode: 0o600 });
@@ -64,9 +64,13 @@ export function pushTo(userIds: string[], build: (userId: string) => PushPayload
     for (const s of subs) {
       webpush
         .sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86_400, urgency: "high" })
-        .catch((err: { statusCode?: number }) => {
+        .catch((err: { statusCode?: number; body?: string; message?: string }) => {
+          const host = new URL(s.endpoint).host;
           if (err.statusCode === 404 || err.statusCode === 410) {
             db.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").run(s.endpoint);
+            console.warn(`[push] ${host} subscription expired (${err.statusCode}); removed`);
+          } else {
+            console.warn(`[push] ${host} failed: ${err.statusCode ?? ""} ${(err.body || err.message || "").slice(0, 200)}`);
           }
         });
     }

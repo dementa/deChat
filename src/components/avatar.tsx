@@ -82,3 +82,18 @@ export function Avatar({
     </span>
   );
 }
+
+/** A group: two members' photos overlapping (or the group's initials if it has nobody else). */
+export function GroupAvatar({ members, meId, size, className = "" }: { members: User[]; meId: string; size: number; className?: string }) {
+  const others = members.filter((u) => u.id !== meId);
+  const [a, b] = others.length >= 2 ? others : [others[0] ?? members[0], members.find((u) => u.id === meId)];
+  if (!a) return null;
+  if (!b) return <Avatar user={a} size={size} className={className} />;
+  const small = Math.round(size * 0.68);
+  return (
+    <span className={`relative inline-block shrink-0 ${className}`} style={{ width: size, height: size }}>
+      <Avatar user={a} size={small} className="absolute left-0 top-0" />
+      <Avatar user={b} size={small} className="absolute bottom-0 right-0 rounded-full ring-2 ring-black" />
+    </span>
+  );
+}

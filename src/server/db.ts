@@ -3,11 +3,11 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-export const DATA_DIR = process.env.DECHAT_DATA_DIR ?? path.join(process.cwd(), "data");
+export const DATA_DIR = process.env.DECHAT_DATA_DIR ?? path.join(/*turbopackIgnore: true*/ process.cwd(), "data");
 
 function open() {
-  mkdirSync(DATA_DIR, { recursive: true });
-  const db = new DatabaseSync(path.join(DATA_DIR, "dechat.db"));
+  mkdirSync(/*turbopackIgnore: true*/ DATA_DIR, { recursive: true });
+  const db = new DatabaseSync(path.join(/*turbopackIgnore: true*/ DATA_DIR, "dechat.db"));
   db.exec(`
     PRAGMA busy_timeout = 5000; -- first, so every step below waits for other processes instead of failing
     PRAGMA journal_mode = WAL;
@@ -100,7 +100,15 @@ function open() {
   // Migration: email, and a phone number verified by SMS (the only one people can find you by).
   if (!userCols.some((c) => c.name === "email")) db.exec("ALTER TABLE users ADD COLUMN email TEXT");
   if (!userCols.some((c) => c.name === "phone")) db.exec("ALTER TABLE users ADD COLUMN phone TEXT");
+  // Migration: group Duet rooms are conversations with a name and no dm_key.
+  const convCols = db.prepare("PRAGMA table_info(conversations)").all() as { name: string }[];
+  if (!convCols.some((c) => c.name === "name")) db.exec("ALTER TABLE conversations ADD COLUMN name TEXT");
+  if (!convCols.some((c) => c.name === "created_by")) db.exec("ALTER TABLE conversations ADD COLUMN created_by TEXT");
+  // Migration: "Continue with Google" (Google's stable account ID).
+  if (!userCols.some((c) => c.name === "google_sub")) db.exec("ALTER TABLE users ADD COLUMN google_sub TEXT");
   db.exec(`
+    CREATE INDEX IF NOT EXISTS messages_file ON messages(file_id) WHERE file_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_sub) WHERE google_sub IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email COLLATE NOCASE) WHERE email IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS users_phone ON users(phone) WHERE phone IS NOT NULL;
     -- One SMS code per phone number per 24 hours; the code is valid for those 24 hours.
@@ -123,6 +131,7 @@ function open() {
       at              INTEGER NOT NULL,
       PRIMARY KEY (conversation_id, file_id)
     );
+    CREATE INDEX IF NOT EXISTS duet_media_file ON duet_media(file_id);
     CREATE TABLE IF NOT EXISTS duet_links (
       conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
       video_id        TEXT NOT NULL,
