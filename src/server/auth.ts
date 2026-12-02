@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
 import { db } from "./db";
+import { touch } from "./analytics";
 import type { User } from "@/lib/types";
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
@@ -59,6 +60,7 @@ export async function getCurrentUser(): Promise<User | null> {
        WHERE s.token_hash = ? AND s.expires_at > ?`,
     )
     .get(sha256(token), Date.now()) as User | undefined;
+  if (row) touch(row.id, (await headers()).get("user-agent"));
   // node:sqlite rows have a null prototype; copy into a plain object for Client Components.
   return row ? { id: row.id, username: row.username, name: row.name, avatar: row.avatar ?? null } : null;
 }

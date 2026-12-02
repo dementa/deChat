@@ -1,5 +1,6 @@
 "use client";
 
+import { Flag } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Avatar } from "./avatar";
@@ -16,7 +17,7 @@ const GAMES = [
     id: "race",
     name: "Trap Race",
     tagline: "First to the door wins. The level fights back.",
-    emoji: "🏁",
+    Icon: Flag,
     art: "linear-gradient(160deg, #fdb757 0 55%, #9a6a05 55%)",
     path: (conversationId: string) => `/c/${conversationId}/race`,
   },
@@ -85,7 +86,7 @@ export function GamesTab() {
             <ArrowLeft className="h-4 w-4" />
           </button>
           <h1 className="mt-4 text-[28px] font-semibold leading-none tracking-[-0.03em]">
-            {picking.emoji} {picking.name}
+            <picking.Icon className="mr-2 inline h-7 w-7 -translate-y-0.5" />{picking.name}
           </h1>
           <p className="mt-2 text-[12.5px] text-white/75">Who do you want to play?</p>
           <label className="mt-4 flex h-11 items-center gap-2 rounded-full bg-black/25 px-4 ring-1 ring-white/20 focus-within:ring-white/40">
@@ -171,9 +172,9 @@ export function GamesTab() {
                         theyWait ? "bg-white/[0.09] ring-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : "bg-white/[0.05] ring-white/10"
                       }`}
                     >
-                      <Avatar user={who} size={44} online={online.has(who.id)} ring="border-[#1a1a1d]" />
+                      <Avatar user={who} size={44} online={online.has(who.id)} ring="border-ui-raised" />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14.5px] font-semibold">🏁 Trap Race with {first}</span>
+                        <span className="block truncate text-[14.5px] font-semibold"><Flag className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />Trap Race with {first}</span>
                         <span className={`block truncate text-[12px] ${theyWait ? "font-medium text-[var(--accent-soft)]" : "text-white/55"}`}>
                           {status} · Level {r.level + 1} · {r.wins[me.id] ?? 0}–{r.wins[who.id] ?? 0}
                         </span>
@@ -197,8 +198,8 @@ export function GamesTab() {
               onClick={() => setPicking(g)}
               className="overflow-hidden rounded-[22px] bg-white/[0.06] text-left ring-1 ring-white/10 transition hover:bg-white/[0.09] active:scale-[0.98]"
             >
-              <span className="grid aspect-[4/3] place-items-center text-[44px]" style={{ background: g.art }}>
-                {g.emoji}
+              <span className="grid aspect-[4/3] place-items-center text-white" style={{ background: g.art }}>
+                <g.Icon className="h-11 w-11 drop-shadow" strokeWidth={1.8} />
               </span>
               <span className="block p-3">
                 <span className="block text-[14.5px] font-semibold">{g.name}</span>

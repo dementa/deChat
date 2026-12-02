@@ -1,5 +1,6 @@
 "use client";
 
+import { Hand, Heart, PawPrint, Pizza, Smile, Sticker as StickerIcon, Trophy, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -61,6 +62,16 @@ export const isSaved = (s: StickerState, id: string) => s.stickers.some((x) => x
 /* ------------------------------------------------------------------ */
 /* Emoji                                                               */
 /* ------------------------------------------------------------------ */
+
+/** The category tabs show Lucide icons (the emoji themselves stay as the content you pick). */
+const EMOJI_TABS: { Icon: LucideIcon; label: string }[] = [
+  { Icon: Smile, label: "Smileys" },
+  { Icon: Hand, label: "People" },
+  { Icon: Heart, label: "Hearts & symbols" },
+  { Icon: PawPrint, label: "Animals & nature" },
+  { Icon: Pizza, label: "Food & drink" },
+  { Icon: Trophy, label: "Activities & objects" },
+];
 
 const EMOJI: [string, string][] = [
   ["😀", "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 😮‍💨 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🥵 🥶 🥴 😵 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 💩 🤡 👻 👽 🤖"],
@@ -138,7 +149,7 @@ export function StickerPicker({
           e.stopPropagation();
           void forget(s);
         }}
-        className="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-red-500 text-white ring-2 ring-[#0f0f10]"
+        className="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full bg-red-500 text-white ring-2 ring-ui-field"
       >
         <CloseIcon className="h-3 w-3" />
       </span>
@@ -146,13 +157,13 @@ export function StickerPicker({
 
   return (
     <>
-      <div className="mx-auto mb-2.5 flex h-[min(46dvh,330px)] max-w-3xl flex-col overflow-hidden rounded-[22px] bg-[#0f0f10] ring-1 ring-white/15 animate-[sheet-up_200ms_ease-out]">
+      <div className="mx-auto mb-2.5 flex h-[min(46dvh,330px)] max-w-3xl flex-col overflow-hidden rounded-[22px] bg-ui-field ring-1 ring-white/15 animate-[sheet-up_200ms_ease-out]">
         {/* Tabs */}
         <div className="flex shrink-0 items-center gap-1 border-b border-white/[0.07] px-2 py-1.5">
           {(
             [
-              ["emoji", "😊 Emoji"],
-              ["stickers", "💗 Stickers"],
+              ["emoji", "Emoji"],
+              ["stickers", "Stickers"],
               ["gifs", "GIF"],
             ] as [Tab, string][]
           ).map(([t, label]) => (
@@ -162,6 +173,7 @@ export function StickerPicker({
               onClick={() => openTab(t)}
               className={`h-8 rounded-full px-3 text-[13px] font-semibold transition ${tab === t ? "bg-white text-black" : "text-white/65 hover:bg-white/[0.08]"}`}
             >
+              {t === "emoji" ? <Smile className="mr-1 inline h-4 w-4 -translate-y-px" /> : t === "stickers" ? <StickerIcon className="mr-1 inline h-4 w-4 -translate-y-px" /> : null}
               {label}
             </button>
           ))}
@@ -181,15 +193,19 @@ export function StickerPicker({
         <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
           {tab === "emoji" && (
             <>
-              <div className="no-scrollbar sticky top-0 z-10 -mx-2 -mt-2 mb-1 flex gap-1 overflow-x-auto bg-[#0f0f10] px-2 py-1.5">
+              <div className="no-scrollbar sticky top-0 z-10 -mx-2 -mt-2 mb-1 flex gap-1 overflow-x-auto bg-ui-field px-2 py-1.5">
                 {EMOJI.map(([icon], i) => (
                   <button
                     key={icon}
                     type="button"
                     onClick={() => setCat(i)}
-                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl text-[20px] ${cat === i ? "bg-white/[0.12]" : "opacity-60 hover:opacity-100"}`}
+                    aria-label={EMOJI_TABS[i]?.label ?? icon}
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${cat === i ? "bg-white/[0.12] text-white" : "text-white/55 hover:text-white"}`}
                   >
-                    {icon}
+                    {EMOJI_TABS[i] ? (() => {
+                      const T = EMOJI_TABS[i].Icon;
+                      return <T className="h-5 w-5" />;
+                    })() : icon}
                   </button>
                 ))}
               </div>
@@ -418,7 +434,7 @@ function StickerMaker({
         initial={{ y: 40 }}
         animate={{ y: 0 }}
         exit={{ y: 40 }}
-        className="side-sheet max-h-[100dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-[#0d0d0f] p-5 pb-[max(env(safe-area-inset-bottom),20px)] text-white ring-1 ring-white/10 sm:rounded-[28px]"
+        className="side-sheet max-h-[100dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-ui-base p-5 pb-[max(env(safe-area-inset-bottom),20px)] text-white ring-1 ring-white/10 sm:rounded-[28px]"
       >
         <div className="flex items-center justify-between">
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-white/10">

@@ -7,7 +7,7 @@ import { diskSize, getVideo, isMovieAdmin, videoKey } from "@/server/movies";
 
 /**
  * Play a library video, for signed-in users. Supports Range so players can seek; once the
- * file has moved to R2 the browser is sent there with a signed link (R2 handles Range too).
+ * file has moved to R2 the browser is sent there with a signed link that lasts 12 hours (R2 handles Range too).
  */
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/movies/stream/[videoId]">) {
   const { videoId } = await ctx.params;
@@ -28,7 +28,13 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/movies/strea
 
   const size = await diskSize(key);
   if (size === null) {
-    return (await serve(key, { type: video.type, disposition: "inline", local: async () => error("Not found", 404) })) ?? error("Not found", 404);
+    return (await serve(key, {
+      type: video.type,
+      disposition: "inline",
+      // The player keeps reading from the link it was redirected to, so it must outlast a long movie.
+      expires: 12 * 3600,
+      local: async () => error("Not found", 404),
+    })) ?? error("Not found", 404);
   }
 
   let start = 0;

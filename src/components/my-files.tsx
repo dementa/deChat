@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "./chat-store";
+import { useFileUrl } from "./secure";
+import { fileKey } from "@/lib/e2e";
 import { CloseIcon, FileIcon, HeadphonesIcon, SearchIcon, TvIcon } from "./icons";
 import { clock, formatBytes } from "@/lib/format";
 import type { FileMeta } from "@/lib/types";
@@ -41,7 +43,20 @@ export function MyFilesSheet({
 
   useEffect(() => {
     api<{ files: MyFile[] }>("/api/me/files")
-      .then((d) => setFiles(d.files))
+      // Encrypted files: their real name and key are only on devices that have opened them.
+      .then(async (d) =>
+        setFiles(
+          (
+            await Promise.all(
+              d.files.map(async (f) => {
+                if (!f.encrypted) return f;
+                const k = await fileKey(f.id);
+                return k ? { ...f, name: k.n, e2e: { k: k.k, i: k.i } } : null;
+              }),
+            )
+          ).filter((f): f is MyFile => !!f),
+        ),
+      )
       .catch(() => setFailed(true));
   }, []);
 
@@ -66,7 +81,7 @@ export function MyFilesSheet({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="side-sheet flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[#0d0d0f] text-white ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-lg sm:rounded-[28px]"
+        className="side-sheet flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-ui-base text-white ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-lg sm:rounded-[28px]"
       >
         <div className="flex shrink-0 items-center justify-between px-5 pb-1 pt-5">
           <div>
@@ -144,9 +159,10 @@ export function MyFilesSheet({
 }
 
 function Thumb({ file }: { file: MyFile }) {
+  const url = useFileUrl(file);
   if (file.type.startsWith("image/")) {
     // eslint-disable-next-line @next/next/no-img-element -- private, auth-checked file
-    return <img src={`/api/files/${file.id}`} alt="" loading="lazy" className="h-full w-full object-cover" />;
+    return url ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <span className="block h-full w-full animate-pulse bg-white/10" />;
   }
   const Icon = file.type.startsWith("video/") ? TvIcon : file.type.startsWith("audio/") ? HeadphonesIcon : FileIcon;
   return (

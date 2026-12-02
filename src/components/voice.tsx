@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clock } from "@/lib/format";
+import { useFileUrl } from "./secure";
 import { LIMITS, type FileMeta } from "@/lib/types";
 
 // ---------------------------------------------------------------- recording
@@ -166,7 +167,7 @@ export function RecordingBar({
 }) {
   const shown = [...Array(Math.max(0, 60 - levels.length)).fill(0), ...levels];
   return (
-    <div className="mx-auto flex min-h-[46px] max-w-3xl items-center gap-2 rounded-[24px] bg-[#0f0f10] py-1.5 pl-1.5 pr-1.5 ring-1 ring-white/15 animate-[fade-in_150ms_ease-out]">
+    <div className="mx-auto flex min-h-[46px] max-w-3xl items-center gap-2 rounded-[24px] bg-ui-field py-1.5 pl-1.5 pr-1.5 ring-1 ring-white/15 animate-[fade-in_150ms_ease-out]">
       <button
         type="button"
         onClick={onCancel}
@@ -229,7 +230,7 @@ export function VoicePlayer({
   progress?: number;
   time: React.ReactNode;
 }) {
-  const url = localUrl ?? `/api/files/${file.id}`;
+  const url = useFileUrl(file, localUrl);
   const audio = useRef<HTMLAudioElement | null>(null);
   const bars = useRef<HTMLDivElement>(null);
   const [isPlaying, setPlaying] = useState(false);
@@ -239,9 +240,14 @@ export function VoicePlayer({
   const [speed, setSpeed] = useState(1);
   const wave = file.waveform?.length ? file.waveform : fallbackWave(file.id || file.name);
 
+  // An encrypted note gets its URL once decrypted.
+  useEffect(() => {
+    if (url && audio.current && !audio.current.src) audio.current.src = url;
+  }, [url]);
+
   const getAudio = () => {
     if (!audio.current) {
-      const a = new Audio(url);
+      const a = url ? new Audio(url) : new Audio();
       a.preload = "metadata";
       a.onloadedmetadata = () => Number.isFinite(a.duration) && a.duration > 0 && setDuration(a.duration);
       a.onplay = () => setPlaying(true);

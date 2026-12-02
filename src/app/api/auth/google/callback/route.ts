@@ -1,3 +1,4 @@
+import { track } from "@/server/analytics";
 import { cookies } from "next/headers";
 import { getCurrentUser, startSession } from "@/server/auth";
 import { exchangeCode, linkGoogle, LinkError, OAUTH_COOKIE, type OAuthState, userForGoogle } from "@/server/google";
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
     }
     const { id, created } = userForGoogle(g);
     await startSession(id);
+    track(id, "auth", created ? "signup" : "login", null, { method: "google" });
     const q = [created ? "welcome=1" : "", invite].filter(Boolean).join("&");
     return go(`/${q ? `?${q}` : ""}`);
   } catch (e) {

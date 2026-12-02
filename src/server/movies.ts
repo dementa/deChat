@@ -1,4 +1,5 @@
 import "server-only";
+import { isSuperAdmin } from "./chat";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { rm, stat } from "node:fs/promises";
@@ -10,12 +11,15 @@ import { db, transaction } from "./db";
 import { makeStreamable } from "./media";
 import { TooLarge } from "./files";
 import type { User } from "@/lib/types";
+import { trackWatch } from "./analytics";
 
 /**
  * deChat's own movie library. Titles (movies or series) live in SQLite; every playable
  * video (a movie, or one episode) is a file stored like other media: on disk under
  * DATA_DIR/movies/<videoId>, moved to R2 when it's set up. Posters are either a link
- * (e.g. from TMDB) or an uploaded image at "posters/<movieId>".
+ * (e.g. from TMDB) or an uploaded image at "posters/<movieId>". Each title has two pictures:
+ * a portrait poster (cards, the phone hero) and a landscape backdrop (wide cards, the desktop
+ * hero), uploaded to "backdrops/<movieId>" or linked.
  *
  * Who can add/edit titles: usernames or emails in DECHAT_MOVIE_ADMINS (comma-separated).
  * In development with that unset, everyone can, so it's easy to try.
@@ -74,6 +78,7 @@ db.exec(`
 
 mkdirSync(path.dirname(localPath("movies/x")), { recursive: true });
 mkdirSync(path.dirname(localPath("posters/x")), { recursive: true });
+mkdirSync(path.dirname(localPath("backdrops/x")), { recursive: true });
 
 export const MOVIE_MAX = 8 * 1024 ** 3; // one video file
 export const POSTER_MAX = 5 * 1024 * 1024;
@@ -82,6 +87,17 @@ export const POSTER_TYPES = /^image\/(png|jpeg|webp|avif)$/;
 
 export const videoKey = (id: string) => `movies/${id}`;
 export const posterKey = (id: string) => `posters/${id}`;
+export const backdropKey = (id: string) => `backdrops/${id}`;
+export type Picture = "poster" | "backdrop";
+const pictureKey = (id: string, which: Picture) => (which === "poster" ? posterKey(id) : backdropKey(id));
+
+// Featured classics: the big picture at the top of Movies.
+{
+  const cols = db.prepare("PRAGMA table_info(movies)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "featured")) db.exec("ALTER TABLE movies ADD COLUMN featured INTEGER NOT NULL DEFAULT 0");
+  // Uploaded landscape picture version (ms); null = use backdrop_url.
+  if (!cols.some((c) => c.name === "backdrop_at")) db.exec("ALTER TABLE movies ADD COLUMN backdrop_at INTEGER");
+}
 
 /* ------------------------------------------------------------------ */
 /* Admins                                                              */
@@ -89,6 +105,7 @@ export const posterKey = (id: string) => `posters/${id}`;
 
 export function isMovieAdmin(user: User | null): boolean {
   if (!user) return false;
+  if (isSuperAdmin(user.id)) return true;
   const list = (process.env.DECHAT_MOVIE_ADMINS ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -116,8 +133,10 @@ type MovieRow = {
   poster_url: string | null;
   backdrop_url: string | null;
   poster_at: number | null;
+  backdrop_at: number | null;
   tmdb_id: number | null;
   published: number;
+  featured?: number;
   created_at: number;
   updated_at: number;
   videos?: number;
@@ -168,15 +187,23 @@ export type Movie = {
   poster: string | null;
   backdrop: string | null;
   posterUrl: string | null;
+  /** The landscape picture link (not an upload). */
+  backdropUrl: string | null;
+  /** True when the landscape picture is an upload. */
+  backdropUploaded: boolean;
   tmdbId: number | null;
   published: boolean;
+  /** A featured classic: shown big at the top. */
+  featured: boolean;
   videos: number;
   seasons: number;
   durationSeconds: number | null;
   updatedAt: number;
 };
 
-const poster = (r: MovieRow) => (r.poster_at ? `/api/movies/${r.id}/poster?v=${r.poster_at}` : r.poster_url);
+const posterOf = (id: string, at: number | null, link: string | null) => (at ? `/api/movies/${id}/poster?v=${at}` : link);
+const backdropOf = (id: string, at: number | null, link: string | null) => (at ? `/api/movies/${id}/backdrop?v=${at}` : link);
+const poster = (r: MovieRow) => posterOf(r.id, r.poster_at, r.poster_url);
 
 function toMovie(r: MovieRow): Movie {
   return {
@@ -190,10 +217,13 @@ function toMovie(r: MovieRow): Movie {
     rating: r.rating,
     trailerUrl: r.trailer_url,
     poster: poster(r),
-    backdrop: r.backdrop_url || poster(r),
+    backdrop: backdropOf(r.id, r.backdrop_at, r.backdrop_url) || poster(r),
     posterUrl: r.poster_url,
+    backdropUrl: r.backdrop_url,
+    backdropUploaded: !!r.backdrop_at,
     tmdbId: r.tmdb_id,
     published: !!r.published,
+    featured: !!r.featured,
     videos: r.videos ?? 0,
     seasons: r.seasons ?? 0,
     durationSeconds: r.runtime ?? null,
@@ -261,6 +291,25 @@ export function listMovies(opts: {
   };
 }
 
+/**
+ * The big picture: featured classics (published, with a picture), newest first. None marked
+ * yet: the best-rated ones instead, so the top of the page is never empty.
+ */
+export function featuredMovies(limit = 8) {
+  const marked = db
+    .prepare(`${SELECT} WHERE m.published = 1 AND m.featured = 1 AND coalesce(m.backdrop_at, m.backdrop_url, m.poster_url, m.poster_at) IS NOT NULL ORDER BY m.updated_at DESC LIMIT ?`)
+    .all(limit) as MovieRow[];
+  if (marked.length) return marked.map(toMovie);
+  return (
+    db
+      .prepare(
+        `${SELECT} WHERE m.published = 1 AND coalesce(m.backdrop_at, m.backdrop_url, m.poster_url, m.poster_at) IS NOT NULL
+          ORDER BY coalesce(m.rating, 0) DESC, m.updated_at DESC LIMIT ?`,
+      )
+      .all(Math.min(limit, 5)) as MovieRow[]
+  ).map(toMovie);
+}
+
 function row(id: string) {
   return db.prepare(`${SELECT} WHERE m.id = ?`).get(id) as MovieRow | undefined;
 }
@@ -286,7 +335,7 @@ export function getMovie(id: string, userId: string | null, includeDrafts: boole
 export function continueWatching(userId: string, limit = 12) {
   const rows = db
     .prepare(
-      `SELECT p.position, p.duration AS seen_duration, v.*, m.title AS movie_title, m.kind, m.poster_url, m.backdrop_url, m.poster_at
+      `SELECT p.position, p.duration AS seen_duration, v.*, m.title AS movie_title, m.kind, m.poster_url, m.backdrop_url, m.poster_at, m.backdrop_at
        FROM movie_progress p
        JOIN movie_videos v ON v.id = p.video_id
        JOIN movies m ON m.id = p.movie_id AND m.published = 1
@@ -301,19 +350,20 @@ export function continueWatching(userId: string, limit = 12) {
     poster_url: string | null;
     backdrop_url: string | null;
     poster_at: number | null;
+    backdrop_at: number | null;
   })[];
   const seen = new Set<string>();
   const out = [];
   for (const r of rows) {
     if (seen.has(r.movie_id)) continue; // one entry per title: the latest episode
     seen.add(r.movie_id);
-    const img = r.poster_at ? `/api/movies/${r.movie_id}/poster?v=${r.poster_at}` : r.poster_url;
+    const img = posterOf(r.movie_id, r.poster_at, r.poster_url);
     out.push({
       movieId: r.movie_id,
       title: r.movie_title,
       kind: r.kind,
       poster: img,
-      backdrop: r.backdrop_url || img,
+      backdrop: backdropOf(r.movie_id, r.backdrop_at, r.backdrop_url) || img,
       video: toVideo(r, r.position),
       duration: r.duration ?? r.seen_duration,
     });
@@ -328,8 +378,9 @@ export function getVideo(id: string) {
     .get(id) as (VideoRow & { published: number }) | undefined;
 }
 
-export function getPosterVersion(id: string) {
-  return (db.prepare("SELECT poster_at FROM movies WHERE id = ?").get(id) as { poster_at: number | null } | undefined)?.poster_at ?? null;
+export function getPictureVersion(id: string, which: Picture) {
+  const r = db.prepare("SELECT poster_at, backdrop_at FROM movies WHERE id = ?").get(id) as { poster_at: number | null; backdrop_at: number | null } | undefined;
+  return (which === "poster" ? r?.poster_at : r?.backdrop_at) ?? null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -372,6 +423,7 @@ export function movieFields(body: Record<string, unknown>) {
     backdrop_url: url(body.backdropUrl),
     tmdb_id: tmdb == null ? tmdb : Math.round(tmdb),
     published: typeof body.published === "boolean" ? (body.published ? 1 : 0) : undefined,
+    featured: typeof body.featured === "boolean" ? (body.featured ? 1 : 0) : undefined,
   };
 }
 
@@ -379,8 +431,8 @@ export function createMovie(user: User, f: ReturnType<typeof movieFields>) {
   const id = randomUUID();
   const now = Date.now();
   db.prepare(
-    `INSERT INTO movies (id, kind, title, year, genre, description, vj, rating, trailer_url, poster_url, backdrop_url, tmdb_id, published, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO movies (id, kind, title, year, genre, description, vj, rating, trailer_url, poster_url, backdrop_url, tmdb_id, published, featured, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     f.kind ?? "movie",
@@ -395,6 +447,7 @@ export function createMovie(user: User, f: ReturnType<typeof movieFields>) {
     f.backdrop_url ?? null,
     f.tmdb_id ?? null,
     f.published ?? 0,
+    f.featured ?? 0,
     user.id,
     now,
     now,
@@ -424,6 +477,7 @@ export async function deleteMovie(id: string) {
   db.prepare("DELETE FROM movies WHERE id = ?").run(id);
   for (const v of videos) await remove(videoKey(v.id));
   if (r.poster_at) await remove(posterKey(id));
+  if (r.backdrop_at) await remove(backdropKey(id));
   return true;
 }
 
@@ -470,52 +524,32 @@ async function saveBody(body: ReadableStream<Uint8Array>, key: string, max: numb
   return size;
 }
 
-/** Add one video (the movie itself, or an episode). The upload to R2 runs after we answer. */
-export async function addVideo(
-  movieId: string,
-  body: ReadableStream<Uint8Array>,
-  meta: { name: string; type: string; season: number; episode: number; title: string; duration?: number; width?: number; height?: number },
-) {
-  const id = randomUUID();
-  const key = videoKey(id);
-  let size = await saveBody(body, key, MOVIE_MAX);
-  // Not in the library any more (deleted while uploading)? Drop the file.
-  if (!row(movieId)) {
-    await rm(/*turbopackIgnore: true*/ localPath(key), { force: true });
-    return null;
-  }
-  // Some MP4s never start in browsers until the index is moved up front.
-  size = (await makeStreamable(localPath(key), meta.type)) ?? size;
-  const type = meta.type === "video/quicktime" ? "video/mp4" : meta.type;
-  transaction(() => {
-    db.prepare(
-      `INSERT INTO movie_videos (id, movie_id, season, episode, title, name, type, size, duration, width, height, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, movieId, meta.season, meta.episode, meta.title, meta.name, type, size, meta.duration ?? null, meta.width ?? null, meta.height ?? null, Date.now());
-    db.prepare("UPDATE movies SET updated_at = ? WHERE id = ?").run(Date.now(), movieId);
-  });
-  void store(key, type); // big files take a while; disk serves meanwhile
-  return toVideo(getVideo(id)!);
-}
-
-export async function setPoster(movieId: string, body: ReadableStream<Uint8Array>, type: string) {
+/** Save an uploaded picture (portrait poster or landscape backdrop); returns its URL. */
+export async function setPicture(movieId: string, which: Picture, body: ReadableStream<Uint8Array>, type: string) {
   if (!row(movieId)) return null;
-  const key = posterKey(movieId);
+  const key = pictureKey(movieId, which);
   await saveBody(body, key, POSTER_MAX);
   const v = Date.now();
-  db.prepare("UPDATE movies SET poster_at = ?, updated_at = ? WHERE id = ?").run(v, v, movieId);
+  db.prepare(`UPDATE movies SET ${which}_at = ?, updated_at = ? WHERE id = ?`).run(v, v, movieId);
   await store(key, type);
-  return `/api/movies/${movieId}/poster?v=${v}`;
+  return `/api/movies/${movieId}/${which}?v=${v}`;
 }
 
-export async function clearPoster(movieId: string) {
-  db.prepare("UPDATE movies SET poster_at = NULL, updated_at = ? WHERE id = ?").run(Date.now(), movieId);
-  await remove(posterKey(movieId));
+/** Back to the picture link. */
+export async function clearPicture(movieId: string, which: Picture) {
+  db.prepare(`UPDATE movies SET ${which}_at = NULL, updated_at = ? WHERE id = ?`).run(Date.now(), movieId);
+  await remove(pictureKey(movieId, which));
 }
 
 export function saveProgress(userId: string, videoId: string, position: number, duration: number | null) {
   const v = getVideo(videoId);
   if (!v) return false;
+  const before = db.prepare("SELECT position, updated_at FROM movie_progress WHERE user_id = ? AND video_id = ?").get(userId, videoId) as
+    | { position: number; updated_at: number }
+    | undefined;
+  // A "play" = starting a video, or coming back to it after a 6-hour break.
+  const firstPlay = !before || Date.now() - before.updated_at > 6 * 3600_000;
+  trackWatch(userId, v.movie_id, videoId, before && !firstPlay ? before.position : null, position, firstPlay);
   db.prepare(
     `INSERT INTO movie_progress (user_id, video_id, movie_id, position, duration, updated_at) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (user_id, video_id) DO UPDATE SET position = excluded.position, duration = excluded.duration, updated_at = excluded.updated_at`,

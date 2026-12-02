@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-
 /** Registers the service worker and keeps the app feeling native (no pinch/double-tap zoom). */
 export function Pwa() {
   useEffect(() => {

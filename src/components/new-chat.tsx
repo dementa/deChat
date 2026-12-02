@@ -1,10 +1,11 @@
 "use client";
 
+import { Check } from "lucide-react";
 import { guessCountry } from "@/lib/phone";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Avatar } from "./avatar";
-import { useChat } from "./chat-store";
+import { useChat, useChatStore } from "./chat-store";
 import { CloseIcon, SearchIcon } from "./icons";
 import type { Person, Relation, User } from "@/lib/types";
 
@@ -86,6 +87,7 @@ export function NewChat({
 
   // Relation as the store knows it now, so buttons update instantly after an action.
   const relationOf = (u: User): Relation => {
+    if (circle.blocked?.some((x) => x.id === u.id)) return "blocked";
     if (circleIds.has(u.id)) return "circle";
     if (circle.incoming.some((x) => x.id === u.id)) return "incoming";
     if (circle.outgoing.some((x) => x.id === u.id)) return "outgoing";
@@ -113,7 +115,23 @@ export function NewChat({
 
   const row = (u: User, rel: Relation) => (
     <li key={u.id} className="flex items-center gap-3.5 rounded-2xl px-3 py-2.5">
-      <Avatar user={u} size={42} online={rel === "circle" && online.has(u.id)} ring="border-[#0d0d0f]" />
+      {rel === "circle" ? (
+        <button
+          aria-label={`${u.name}'s profile`}
+          className="shrink-0 rounded-full"
+          onClick={() =>
+            run(u.id, async () => {
+              const id = await openChatWith(u.id);
+              onClose();
+              router.push(`/c/${id}?profile=1`);
+            })
+          }
+        >
+          <Avatar user={u} size={42} online={online.has(u.id)} ring="border-ui-base" />
+        </button>
+      ) : (
+        <Avatar user={u} size={42} ring="border-ui-base" />
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] font-semibold">{u.name}</span>
         <span className="block truncate text-[12.5px] text-white/50">@{u.username}</span>
@@ -125,6 +143,8 @@ export function NewChat({
         onAdd={() => run(u.id, () => addToCircle(u.id))}
         onRemove={() => run(u.id, () => removeFromCircle(u.id))}
         onMessage={() => message(u)}
+        onBlock={() => run(u.id, () => useChatStore.getState().blockUser(u.id))}
+        onUnblock={() => run(u.id, () => useChatStore.getState().unblockUser(u.id))}
       />
     </li>
   );
@@ -172,7 +192,7 @@ export function NewChat({
         onClick={shareLink}
         className="mt-3 w-full rounded-full bg-white/90 py-2.5 text-[13px] font-semibold text-black transition hover:bg-white"
       >
-        {copied ? "Link copied ✓" : "Share my link to get added"}
+        {copied ? <>Link copied<Check className="ml-1 inline h-4 w-4 -translate-y-px" /></> : "Share my link to get added"}
       </button>
     </div>
 
@@ -205,6 +225,9 @@ export function NewChat({
           <Section title="Waiting for them" count={circle.outgoing.length}>
             {circle.outgoing.map((u) => row(u, "outgoing"))}
           </Section>
+          <Section title="Blocked" count={circle.blocked?.length ?? 0}>
+            {circle.blocked?.map((u) => row(u, "blocked"))}
+          </Section>
           {empty && (
             <div className="px-8 py-12 text-center">
               <p className="text-[15px] font-medium text-white/85">Your circle is for people you know</p>
@@ -231,7 +254,7 @@ export function NewChat({
         aria-modal="true"
         aria-label="My circle"
         onClick={(e) => e.stopPropagation()}
-        className="side-sheet flex h-[85dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[#0d0d0f] ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:h-[620px] sm:max-w-md sm:rounded-[28px]"
+        className="side-sheet flex h-[85dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-ui-base ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:h-[620px] sm:max-w-md sm:rounded-[28px]"
       >
         {content}
       </div>
@@ -258,6 +281,8 @@ function Actions({
   onAdd,
   onRemove,
   onMessage,
+  onBlock,
+  onUnblock,
 }: {
   rel: Relation;
   busy: boolean;
@@ -265,6 +290,8 @@ function Actions({
   onAdd: () => void;
   onRemove: () => void;
   onMessage: () => void;
+  onBlock: () => void;
+  onUnblock: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
   const pill = "h-8 rounded-full px-3.5 text-[12.5px] font-semibold transition disabled:opacity-50";
@@ -273,7 +300,19 @@ function Actions({
 
   if (busy) return <span className="text-xs text-white/50">…</span>;
 
+  const block = (
+    <button onClick={onBlock} disabled={disabled} className={`${pill} bg-red-500/15 text-red-300 ring-1 ring-red-400/25`}>
+      Block
+    </button>
+  );
+
   switch (rel) {
+    case "blocked":
+      return (
+        <button onClick={onUnblock} disabled={disabled} className={ghost}>
+          Unblock
+        </button>
+      );
     case "none":
       return (
         <button onClick={onAdd} disabled={disabled} className={solid}>
@@ -287,9 +326,16 @@ function Actions({
         </button>
       );
     case "incoming":
-      return (
+      return confirm ? (
         <span className="flex gap-1.5">
           <button onClick={onRemove} disabled={disabled} className={ghost}>
+            Just decline
+          </button>
+          {block}
+        </span>
+      ) : (
+        <span className="flex gap-1.5">
+          <button onClick={() => setConfirm(true)} disabled={disabled} className={ghost}>
             Decline
           </button>
           <button onClick={onAdd} disabled={disabled} className={solid}>
@@ -306,6 +352,7 @@ function Actions({
           <button onClick={onRemove} disabled={disabled} className={`${pill} bg-red-400/90 text-black hover:bg-red-400`}>
             Remove
           </button>
+          {block}
         </span>
       ) : (
         <span className="flex items-center gap-1.5">

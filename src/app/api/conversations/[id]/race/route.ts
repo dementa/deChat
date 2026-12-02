@@ -1,5 +1,5 @@
 import { isMember, otherMember } from "@/server/chat";
-import { inCircle } from "@/server/circle";
+import { blockReason, inCircle } from "@/server/circle";
 import { error, json, readJson, withUser } from "@/server/http";
 import { pushTo } from "@/server/push";
 import { races } from "@/server/race";
@@ -29,7 +29,7 @@ export async function POST(req: Request, ctx: Ctx) {
   return withUser(async (user) => {
     if (!isMember(user.id, id)) return error("Chat not found", 404);
     const other = otherMember(user.id, id);
-    if (!other || !inCircle(user.id, other)) return error("You can only race people in your circle", 403);
+    if (!other || !inCircle(user.id, other)) return error((other && blockReason(user.id, other)) || "You can only race people in your circle", 403);
     const body = await readJson(req);
     const reply = () => json({ race: races.get(id), serverNow: Date.now() });
 

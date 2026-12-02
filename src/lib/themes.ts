@@ -42,3 +42,41 @@ export function setTheme(id: ThemeId) {
   } catch {}
   listeners.forEach((fn) => fn());
 }
+
+/**
+ * Appearance: the overall look, on <html data-mode>. "auto" follows the phone's
+ * light/dark setting. The color theme still picks the accent (and the washes in Colorful).
+ */
+export const APPEARANCES = [
+  { id: "colorful", label: "Colorful" },
+  { id: "dark", label: "Dark" },
+  { id: "light", label: "Light" },
+  { id: "auto", label: "Auto" },
+] as const;
+
+export type AppearanceId = (typeof APPEARANCES)[number]["id"];
+
+export const APPEARANCE_KEY = "dechat-appearance";
+
+/** Runs inline in <head>: sets data-mode before paint, follows the system while on Auto, and tints the browser bar. */
+export const APPEARANCE_BOOT = `(function(){var K=${JSON.stringify(APPEARANCE_KEY)};var q=matchMedia("(prefers-color-scheme: light)");
+function apply(){var p="colorful";try{p=localStorage.getItem(K)||"colorful"}catch(e){}
+var m=p==="auto"?(q.matches?"light":"dark"):(p==="dark"||p==="light"?p:"colorful");var d=document.documentElement;d.dataset.mode=m;
+var t=document.querySelector('meta[name="theme-color"]');if(t)t.setAttribute("content",m==="light"?"#f2f2f5":"#000000")}
+window.__dechatAppearance=apply;apply();q.addEventListener("change",apply);document.addEventListener("DOMContentLoaded",apply)})()`;
+
+export function currentAppearance(): AppearanceId {
+  try {
+    const p = localStorage.getItem(APPEARANCE_KEY);
+    if (APPEARANCES.some((a) => a.id === p)) return p as AppearanceId;
+  } catch {}
+  return "colorful";
+}
+
+export function setAppearance(id: AppearanceId) {
+  try {
+    localStorage.setItem(APPEARANCE_KEY, id);
+  } catch {}
+  (window as unknown as { __dechatAppearance?: () => void }).__dechatAppearance?.();
+  listeners.forEach((fn) => fn());
+}

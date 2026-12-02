@@ -57,11 +57,15 @@ export const clock = (s: number) => {
 
 export function previewText(m: {
   text: string;
+  viewOnce?: boolean;
+  deletedAt?: number | null;
   file?: { name: string; type: string; duration?: number | null; waveform?: number[] | null } | null;
   sticker?: { kind: "sticker" | "gif" } | null;
 }) {
+  if (m.deletedAt) return "🚫 This message was deleted";
   if (m.sticker) return m.sticker.kind === "gif" ? "🎞️ GIF" : "💗 Sticker";
   if (!m.file) return m.text;
+  if (m.viewOnce) return m.file.type.startsWith("video/") ? "① Video" : "① Photo";
   const kind = m.file.type.startsWith("image/")
     ? "📷 Photo"
     : m.file.type.startsWith("video/")

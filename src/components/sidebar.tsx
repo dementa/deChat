@@ -1,5 +1,6 @@
 "use client";
 
+import { Hand } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,11 +11,17 @@ import { AnimatePresence, motion } from "motion/react";
 import { DuetsTab, MeTab, TAB_BAR_SPACE, TabBar } from "./home-tabs";
 import { DuetChatLine } from "./duet";
 import { useHome } from "./stores";
-import { ArrowLeft, PlusIcon, SearchIcon } from "./icons";
+import { ArrowLeft, SearchIcon } from "./icons";
 import { useSideScroll } from "./use-side-scroll";
 import { NewChat } from "./new-chat";
 import { GamesTab } from "./games-tab";
 import { formatListTime, previewText } from "@/lib/format";
+import { IconText } from "./preview-icon";
+import { StatusRow, StoriesLayer, useStoriesLive } from "./stories";
+import { Ticks } from "./ticks";
+import { AiButton } from "./ai-trainer";
+import { SettingsButton, ThemeToggle } from "./quick-settings";
+import { useWallpapersLive } from "./wallpaper";
 
 export function Sidebar() {
   // The list needs everything except message threads and Duets, so typing in a chat doesn't redraw it.
@@ -80,26 +87,17 @@ export function Sidebar() {
     [conversations, q],
   );
 
-  // Stories row: your circle, online first.
-  const people = useMemo(
-    () =>
-      [...circle.circle]
-        .sort((a, b) => Number(online.has(b.id)) - Number(online.has(a.id)))
-        .slice(0, 20),
-    [circle.circle, online],
-  );
+  // Status row: me, then statuses + online first (see StatusRow).
+  useStoriesLive();
+  useWallpapersLive();
   const { ref: rowRef, edges, page: pageRow, remeasure } = useSideScroll<HTMLDivElement>();
-  useEffect(remeasure, [people, remeasure]);
+  useEffect(remeasure, [circle.circle, remeasure]);
   const openWith = (userId: string) => {
     const existing = conversations.find((c) => c.other.id === userId);
     if (existing) router.push(`/c/${existing.id}`);
     else openChatWith(userId).then((id) => router.push(`/c/${id}`), () => {});
   };
-  const badge = requests > 0 && (
-    <span className="absolute -right-0.5 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#ff5a7a] px-1 text-[9.5px] font-bold text-white ring-2 ring-[color-mix(in_oklab,var(--b)_70%,var(--c))]">
-      {requests > 9 ? "9+" : requests}
-    </span>
-  );
+
 
   // Chats tab: the big header (search, title, circle row) and the chat list.
   const chats = (
@@ -110,7 +108,7 @@ export function Sidebar() {
         }`}
       >
         <div className="flex items-center justify-between gap-3">
-          <label className="flex h-9 w-[150px] items-center gap-2 rounded-full bg-black/15 px-3 text-white/80 ring-1 ring-white/15 backdrop-blur-md transition-all focus-within:w-[220px] focus-within:bg-black/25">
+          <label className="flex h-9 min-w-0 w-[150px] shrink items-center gap-2 rounded-full bg-black/15 px-3 text-white/80 ring-1 ring-white/15 backdrop-blur-md transition-all focus-within:w-[220px] focus-within:bg-black/25">
             <SearchIcon className="h-4 w-4 shrink-0" />
             <input
               ref={searchRef}
@@ -121,6 +119,10 @@ export function Sidebar() {
               className="w-full bg-transparent text-[13px] text-white placeholder:text-white/70 focus:outline-none"
             />
           </label>
+          <div className="flex shrink-0 items-center gap-2">
+          <ThemeToggle />
+          <SettingsButton />
+          <AiButton />
           <button
             onClick={() => openTab("me")}
             aria-label="Me"
@@ -129,6 +131,7 @@ export function Sidebar() {
           >
             <Avatar user={me} size={34} className="block" />
           </button>
+          </div>
         </div>
 
         {/* Collapsible: title + stories */}
@@ -162,39 +165,7 @@ export function Sidebar() {
                 })`,
               }}
             >
-              <button
-                onClick={() => setNewChat({ query: "" })}
-                className="flex shrink-0 flex-col items-center gap-2"
-                aria-label="My circle"
-              >
-                <span className="relative grid h-[58px] w-[58px] place-items-center rounded-full bg-white/10 ring-1 ring-white/50 transition hover:bg-white/20">
-                  <span className="grid h-[50px] w-[50px] place-items-center rounded-full border border-dashed border-white/60">
-                    <PlusIcon className="h-5 w-5" />
-                  </span>
-                  {badge}
-                </span>
-                <span className="text-[10.5px] font-medium">Circle</span>
-              </button>
-              {people.map((u) => (
-                <button
-                  key={u.id}
-                  onClick={() => openWith(u.id)}
-                  className="flex w-[58px] shrink-0 flex-col items-center gap-2"
-                  title={u.name}
-                >
-                  <span className="grid h-[58px] w-[58px] shrink-0 place-items-center rounded-full ring-2 ring-inset ring-white/90">
-                    <Avatar
-                      user={u}
-                      size={50}
-                      online={online.has(u.id)}
-                      ring="border-[color-mix(in_oklab,var(--b)_70%,var(--c))]"
-                    />
-                  </span>
-                  <span className="w-full truncate text-center text-[10.5px] font-medium">
-                    {u.name.split(" ")[0]}
-                  </span>
-                </button>
-              ))}
+              <StatusRow me={me} circle={circle.circle} online={online} openChat={openWith} />
             </div>
             {/* Arrows for mouse users; touch screens just swipe. */}
             {edges.left && (
@@ -277,7 +248,20 @@ export function Sidebar() {
                 {c.members ? (
                   <GroupAvatar members={c.members} meId={me.id} size={42} />
                 ) : (
-                  <Avatar user={c.other} size={42} online={online.has(c.other.id)} />
+                  // Tap the photo: their profile (tap anywhere else: the chat).
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    aria-label={`${c.other.name}'s profile`}
+                    className="shrink-0 rounded-full"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      router.push(`/c/${c.id}?profile=1`);
+                    }}
+                  >
+                    <Avatar user={c.other} size={42} online={online.has(c.other.id)} />
+                  </span>
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
@@ -304,15 +288,29 @@ export function Sidebar() {
                         <span className="text-[var(--accent)]">typing…</span>
                       ) : c.lastMessage ? (
                         <>
+                          {c.lastMessage.senderId === me.id && !c.lastMessage.text.startsWith("📞") && (
+                            <Ticks
+                              className="-mt-0.5 mr-1 align-middle"
+                              tick={
+                                c.lastMessage.status === "sending"
+                                  ? "sending"
+                                  : c.lastMessage.createdAt <= c.otherLastReadAt
+                                    ? "read"
+                                    : c.lastMessage.createdAt <= Math.max(c.otherDeliveredAt ?? 0, c.otherLastReadAt)
+                                      ? "delivered"
+                                      : "sent"
+                              }
+                            />
+                          )}
                           {c.lastMessage.senderId === me.id
                             ? "You: "
                             : c.members
                               ? `${c.members.find((u) => u.id === c.lastMessage!.senderId)?.name.split(" ")[0] ?? "Someone"}: `
                               : ""}
-                          {previewText(c.lastMessage)}
+                          <IconText text={previewText(c.lastMessage)} />
                         </>
                       ) : (
-                        <span className="italic">Say hi 👋</span>
+                        <span className="inline-flex items-center gap-1 italic">Say hi <Hand className="h-3.5 w-3.5" /></span>
                       )}
                     </p>
                     )}
@@ -395,6 +393,7 @@ export function Sidebar() {
         </motion.div>
       </AnimatePresence>
       <TabBar onSearch={focusSearch} />
+      <StoriesLayer />
     </div>
   );
 }

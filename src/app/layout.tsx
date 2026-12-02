@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { Pwa } from "@/components/pwa";
-import { THEME_BOOT } from "@/lib/themes";
+import { UploadTray } from "@/components/upload-tray";
+import { WebVitals } from "@/components/web-vitals";
+import { APPEARANCE_BOOT, THEME_BOOT } from "@/lib/themes";
 import "./globals.css";
 
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
@@ -29,11 +31,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} antialiased`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT + ";" + APPEARANCE_BOOT }} />
       </head>
       <body>
         {children}
         <Pwa />
+        <UploadTray />
+        <WebVitals />
       </body>
     </html>
   );

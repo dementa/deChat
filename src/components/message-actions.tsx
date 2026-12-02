@@ -1,5 +1,7 @@
 "use client";
 
+import { Pencil, Trash2 } from "lucide-react";
+import { IconText } from "./preview-icon";
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon } from "./icons";
 import type { Message, ReplyQuote } from "@/lib/types";
@@ -25,12 +27,15 @@ export function MessageShell({
   mine,
   onReply,
   onEdit,
+  onDelete,
   text,
   children,
 }: {
   mine: boolean;
-  onReply: () => void;
+  /** None: no swipe-to-reply and no Reply (e.g. a deleted message). */
+  onReply?: () => void;
   onEdit?: () => void;
+  onDelete?: () => void;
   /** Text for "Copy" (none: no Copy). */
   text: string;
   children: React.ReactNode;
@@ -103,13 +108,13 @@ export function MessageShell({
             const ddy = e.clientY - p.y;
             if (!p.swiping && (Math.abs(ddy) > 10 || Math.abs(e.clientX - p.x) > 10)) window.clearTimeout(p.timer);
             if (!p.swiping && Math.abs(ddy) > 12) return reset(); // scrolling
-            if (!p.swiping && ddx > 12 && ddx > Math.abs(ddy) * 1.5) p.swiping = true;
+            if (!p.swiping && onReply && ddx > 12 && ddx > Math.abs(ddy) * 1.5) p.swiping = true;
             if (p.swiping) setDx(Math.max(0, Math.min(ddx - 12, 84)));
           }}
           onPointerUp={() => {
             const go = press.current?.swiping && dx >= SWIPE_REPLY;
             reset();
-            if (go) {
+            if (go && onReply) {
               navigator.vibrate?.(8);
               onReply();
             }
@@ -119,26 +124,28 @@ export function MessageShell({
           {children}
         </div>
         {/* Mouse: a reply button on hover. */}
-        <button
+        {onReply && <button
           type="button"
           onClick={onReply}
           aria-label="Reply"
           className="hidden h-7 w-7 shrink-0 place-items-center rounded-full text-white/70 opacity-0 transition hover:bg-black/25 hover:text-white group-hover:opacity-100 [@media(hover:hover)]:grid"
         >
           <ReplyIcon className="h-3.5 w-3.5" />
-        </button>
+        </button>}
       </div>
       {menu && (
         <div
           role="menu"
-          className="z-10 mt-1 flex overflow-hidden rounded-full bg-[#18181b]/95 text-[12.5px] font-medium shadow-lg shadow-black/40 ring-1 ring-white/15 backdrop-blur-md animate-[pop-in_140ms_ease-out]"
+          className="z-10 mt-1 flex overflow-hidden rounded-full bg-ui-raised/95 text-[12.5px] font-medium shadow-lg shadow-black/40 ring-1 ring-white/15 backdrop-blur-md animate-[pop-in_140ms_ease-out]"
         >
-          <button role="menuitem" onClick={act(onReply)} className="flex items-center gap-1.5 px-3.5 py-2 hover:bg-white/10">
-            <ReplyIcon className="h-3.5 w-3.5" /> Reply
-          </button>
+          {onReply && (
+            <button role="menuitem" onClick={act(onReply)} className="flex items-center gap-1.5 px-3.5 py-2 hover:bg-white/10">
+              <ReplyIcon className="h-3.5 w-3.5" /> Reply
+            </button>
+          )}
           {onEdit && (
-            <button role="menuitem" onClick={act(onEdit)} className="border-l border-white/10 px-3.5 py-2 hover:bg-white/10">
-              ✎ Edit
+            <button role="menuitem" onClick={act(onEdit)} className="border-l border-white/10 px-3.5 py-2 first:border-l-0 hover:bg-white/10">
+              <Pencil className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />Edit
             </button>
           )}
           {text && (
@@ -156,9 +163,14 @@ export function MessageShell({
                   () => setMenu(false),
                 );
               }}
-              className="border-l border-white/10 px-3.5 py-2 hover:bg-white/10"
+              className="border-l border-white/10 px-3.5 py-2 first:border-l-0 hover:bg-white/10"
             >
               {copied ? "Copied" : "Copy"}
+            </button>
+          )}
+          {onDelete && (
+            <button role="menuitem" onClick={act(onDelete)} className="flex items-center gap-1.5 border-l border-white/10 px-3.5 py-2 text-[#ff8a8a] first:border-l-0 hover:bg-white/10">
+              <Trash2 className="h-3.5 w-3.5" /> Delete
             </button>
           )}
         </div>
@@ -167,7 +179,7 @@ export function MessageShell({
   );
 }
 
-/** "📷 Photo" etc. for a quoted message with no text. */
+/** "📷 Photo" etc. for a quoted message with no text (the marker is shown as an icon, see IconText). */
 export function attachmentLabel(type: string | null) {
   if (!type) return "Message";
   if (type.startsWith("image/")) return "📷 Photo";
@@ -186,7 +198,7 @@ export function QuoteBlock({ quote, name, onJump }: { quote: ReplyQuote; name: s
     >
       <span className="block truncate text-[11px] font-semibold text-[var(--accent-soft)]">{name}</span>
       <span className="line-clamp-2 block whitespace-pre-wrap break-words text-[12px] leading-[1.3] text-white/75">
-        {quote.text || attachmentLabel(quote.fileType)}
+        {quote.text || <IconText text={attachmentLabel(quote.fileType)} />}
       </span>
     </button>
   );
@@ -198,13 +210,13 @@ export type ComposerContext = { kind: "reply" | "edit"; message: Message } | nul
 export function ContextBar({ context, name, onCancel }: { context: NonNullable<ComposerContext>; name: string; onCancel: () => void }) {
   const m = context.message;
   return (
-    <div className="mx-auto mb-2 flex max-w-3xl items-center gap-2.5 rounded-2xl bg-[#18181b]/90 py-2 pl-3 pr-1.5 ring-1 ring-white/10 animate-[pop-in_140ms_ease-out]">
+    <div className="mx-auto mb-2 flex max-w-3xl items-center gap-2.5 rounded-2xl bg-ui-raised/90 py-2 pl-3 pr-1.5 ring-1 ring-white/10 animate-[pop-in_140ms_ease-out]">
       <span className="h-8 w-[3px] shrink-0 rounded-full bg-[var(--accent)]" />
       <span className="min-w-0 flex-1">
         <span className="block text-[11.5px] font-semibold text-[var(--accent-soft)]">
           {context.kind === "edit" ? "Editing message" : `Replying to ${name}`}
         </span>
-        <span className="block truncate text-[12px] text-white/65">{m.text || attachmentLabel(m.file?.type ?? null)}</span>
+        <span className="block truncate text-[12px] text-white/65">{m.text || <IconText text={attachmentLabel(m.file?.type ?? null)} />}</span>
       </span>
       <button
         type="button"

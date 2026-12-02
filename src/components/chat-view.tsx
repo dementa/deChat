@@ -1,13 +1,19 @@
 "use client";
 
+import { Ban, Check, FolderOpen, Hand, Lock, LockOpen, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Avatar, GroupAvatar } from "./avatar";
 import { RoomSheet } from "./room-sheets";
+import { ProfileSheet } from "./profile-sheet";
+import { bubbleStyle, useWallpaperFor, WallpaperLayer, WallpaperSheet } from "./wallpaper";
 import { MyFilesSheet } from "./my-files";
 import { useShallow } from "zustand/react/shallow";
-import { isTyping, useChatStore, useNow } from "./chat-store";
+import { createPortal } from "react-dom";
+import { api, isTyping, useChatStore, useNow } from "./chat-store";
+import { fileBlob, useChatSealing } from "./secure";
+import { Ticks, type Tick } from "./ticks";
 import { startCall } from "./call";
 import { DuetReactions, DuetStatus } from "./duet";
 import { useKeyboardOpen } from "./use-keyboard";
@@ -23,6 +29,8 @@ import {
 import {
   ArrowLeft,
   CloseIcon,
+  ChevronDown,
+  SearchIcon,
   FileIcon,
   HeadphonesIcon,
   PaperclipIcon,
@@ -32,8 +40,10 @@ import {
   VideoIcon,
 } from "./icons";
 import { formatBytes, formatClock, formatDayLabel } from "@/lib/format";
-import { CALL_PREFIX, EDIT_WINDOW_MS, LIMITS, type Message, type Sticker } from "@/lib/types";
+import { CALL_PREFIX, EDIT_WINDOW_MS, LIMITS, NOTE_PREFIX, type Message, type Sticker } from "@/lib/types";
 import { isSaved, StickerPicker, useStickers } from "./sticker-picker";
+import { IconText } from "./preview-icon";
+import { DeleteSheet } from "./delete-sheet";
 import { ContextBar, jumpToMessage, MessageShell, QuoteBlock, type ComposerContext } from "./message-actions";
 
 export function ChatView({ id }: { id: string }) {
@@ -41,7 +51,7 @@ export function ChatView({ id }: { id: string }) {
   const me = useChatStore((s) => s.me);
   const conversation = useChatStore((s) => s.conversations.find((c) => c.id === id));
   const loaded = useChatStore((s) => s.loaded);
-  const thread = useChatStore((s) => s.messages[id]);
+  const fullThread = useChatStore((s) => s.messages[id]);
   const typingUntil = useChatStore((s) => s.typing[id]);
   const uploadError = useChatStore((s) => s.uploadError);
   const duetOn = useChatStore((s) => !!s.duets[id]);
@@ -49,13 +59,35 @@ export function ChatView({ id }: { id: string }) {
   const group = conversation?.kind === "group";
   const room = useChatStore((s) => s.rooms.find((r) => r.id === id));
   const [roomSheet, setRoomSheet] = useState(false);
+  const [profile, setProfile] = useState(false);
+  // Arrived from a friend's photo in the chat list or Circle (?profile=1): open their profile.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("profile") !== "1") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time: honour the link we arrived with
+    setProfile(true);
+    q.delete("profile");
+    window.history.replaceState(null, "", `${window.location.pathname}${q.size ? `?${q}` : ""}`);
+  }, [id]);
+  const [wallpaperOpen, setWallpaperOpen] = useState(false);
+  /** Search in this chat: query and which match (0 = newest) is shown. */
+  const [searching, setSearching] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hit, setHit] = useState(0);
+  const wallpaper = useWallpaperFor(id);
+  const memberKey = useChatStore((s) => {
+    const c = s.conversations.find((x) => x.id === id);
+    return c ? [...new Set([s.me.id, ...(c.members?.map((u) => u.id) ?? [c.other.id])])].sort().join(",") : "";
+  });
+  const sealing = useChatSealing(memberKey ? memberKey.split(",") : []);
   /** "My files": send something already uploaded. */
   const [reusing, setReusing] = useState(false);
   const otherId = group ? undefined : conversation?.other.id;
   const isOnline = useChatStore((s) => (otherId ? s.online.has(otherId) : false));
-  const { circleLoaded, inCircle, incoming, outgoing } = useChatStore(
+  const { circleLoaded, inCircle, incoming, outgoing, blocked } = useChatStore(
     useShallow((s) => ({
       circleLoaded: s.circleLoaded,
+      blocked: otherId ? s.blockedIds.has(otherId) : false,
       inCircle: otherId ? s.circleIds.has(otherId) : false,
       incoming: otherId ? s.circle.incoming.some((u) => u.id === otherId) : false,
       outgoing: otherId ? s.circle.outgoing.some((u) => u.id === otherId) : false,
@@ -75,15 +107,32 @@ export function ChatView({ id }: { id: string }) {
     removeFromCircle,
     loadDuet,
     editMessage,
+    deleteMessage,
   } = useChatStore.getState();
   const router = useRouter();
   const openDuet = () => router.push(`/c/${id}/duet`);
   const typingNow = isTyping({ [id]: typingUntil ?? 0 }, id);
   const now = useNow();
+  // Disappearing messages leave the screen when their time is up (the server deletes them soon after).
+  const thread = useMemo(() => (fullThread && now ? fullThread.filter((m) => !m.expiresAt || m.expiresAt > now) : fullThread), [fullThread, now]);
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!searching || !q || !thread) return [];
+    return thread
+      .filter((m) => !m.viewOnce && !m.locked && (m.text.toLowerCase().includes(q) || (m.file?.name.toLowerCase().includes(q) ?? false)))
+      .map((m) => m.id)
+      .reverse();
+  }, [query, searching, thread]);
+  const showHit = (i: number) => {
+    setHit(i);
+    if (matches[i]) jumpToMessage(scrollRef.current, matches[i]);
+  };
 
   const [loadError, setLoadError] = useState(false);
   const [notice, setNotice] = useState("");
   const [staged, setStaged] = useState<File[]>([]);
+  /** Send the staged photos/videos as view once. */
+  const [viewOnce, setViewOnce] = useState(false);
   const [context, setContext] = useState<ComposerContext>(null);
   const [dragging, setDragging] = useState(false);
   const stage = (files: Iterable<File>) => {
@@ -92,6 +141,8 @@ export function ChatView({ id }: { id: string }) {
     setStaged((s) => [...s, ...list].slice(0, 10));
   };
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** The message whose "Delete" was picked (the sheet asks: for me / for everyone). */
+  const [deleting, setDeleting] = useState<Message | null>(null);
   const atBottom = useRef(true);
   const initialScroll = useRef(true);
 
@@ -107,17 +158,29 @@ export function ChatView({ id }: { id: string }) {
   }, [id, setActive, loadMessages]);
 
   // Stick to the bottom on new messages when already there, or when I sent it.
+  // Only a *new* last message may pull the view down — never a read receipt,
+  // reaction, edit or status change, or the reader gets yanked out of history.
   const lastMsg = thread?.[thread.length - 1];
+  const lastSeenId = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !thread) return;
+    const isNew = lastMsg?.id !== lastSeenId.current;
+    lastSeenId.current = lastMsg?.id;
     if (initialScroll.current) {
       el.scrollTop = el.scrollHeight;
       initialScroll.current = false;
-    } else if (atBottom.current || lastMsg?.senderId === me.id) {
+      atBottom.current = true;
+    } else if (isNew && (atBottom.current || lastMsg?.senderId === me.id)) {
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     }
-  }, [thread, lastMsg?.id, lastMsg?.senderId, me.id, typingNow]);
+  }, [thread, lastMsg?.id, lastMsg?.senderId, me.id]);
+
+  // Typing indicator appearing/disappearing: follow it only if already at the bottom.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && atBottom.current) el.scrollTo({ top: el.scrollHeight });
+  }, [typingNow]);
 
   const toast = notice || uploadError;
   useEffect(() => {
@@ -157,11 +220,19 @@ export function ChatView({ id }: { id: string }) {
         ? (members.find((u) => u.id === userId)?.name.split(" ")[0] ?? "Someone")
         : (other?.name.split(" ")[0] ?? "");
   const [first, ...rest] = (other?.name ?? "").split(" ");
-  const lastSeenId = lastMine(
-    thread,
-    me.id,
-    conversation?.otherLastReadAt ?? 0,
-  );
+  const readAt = conversation?.otherLastReadAt ?? 0;
+  const deliveredAt = Math.max(conversation?.otherDeliveredAt ?? 0, readAt);
+  /** WhatsApp-style ticks for my messages: ✓ sent, ✓✓ delivered, blue ✓✓ read. */
+  const tickOf = (m: Message): Tick | undefined =>
+    m.senderId !== me.id || m.status === "failed"
+      ? undefined
+      : m.status === "sending"
+        ? "sending"
+        : m.createdAt <= readAt
+          ? "read"
+          : m.createdAt <= deliveredAt
+            ? "delivered"
+            : "sent";
 
   return (
     <div
@@ -189,7 +260,36 @@ export function ChatView({ id }: { id: string }) {
           </p>
         </div>
       )}
-      {roomSheet && room && <RoomSheet room={room} onClose={() => setRoomSheet(false)} />}
+      {roomSheet && room && (
+        <RoomSheet
+          room={room}
+          onClose={() => setRoomSheet(false)}
+          onWallpaper={() => {
+            setRoomSheet(false);
+            setWallpaperOpen(true);
+          }}
+        />
+      )}
+      {wallpaperOpen && <WallpaperSheet chatId={id} onClose={() => setWallpaperOpen(false)} />}
+      {profile && conversation && !group && (
+        <ProfileSheet
+          user={conversation.other}
+          conversationId={id}
+          onClose={() => setProfile(false)}
+          onWallpaper={() => {
+            setProfile(false);
+            setWallpaperOpen(true);
+          }}
+          onSearch={() => {
+            setProfile(false);
+            setSearching(true);
+          }}
+          onCall={(video) => {
+            setProfile(false);
+            void startCall(id, conversation.other, { video });
+          }}
+        />
+      )}
       {reusing && (
         <MyFilesSheet
           title="Send from my files"
@@ -202,7 +302,60 @@ export function ChatView({ id }: { id: string }) {
           }}
         />
       )}
-      <div className="gradient-chat relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[30px] lg:mx-3 lg:mt-3 lg:rounded-[28px]">
+      <div
+        className="gradient-chat relative isolate flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[30px] lg:mx-3 lg:mt-3 lg:rounded-[28px]"
+        style={bubbleStyle(wallpaper)}
+        data-bubble={wallpaper.bubble ? "" : undefined}
+      >
+        <WallpaperLayer wallpaper={wallpaper} />
+        {searching && (
+          <div className="absolute inset-x-0 top-0 z-30 flex items-center gap-2 bg-ui-base/95 px-3 pb-3 pt-[max(env(safe-area-inset-top),12px)] shadow-lg backdrop-blur-md lg:rounded-t-[28px]">
+            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-ui-field px-4 ring-1 ring-white/15">
+              <SearchIcon className="h-4 w-4 shrink-0 text-white/60" />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHit(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") showHit(Math.min(hit + (matches[hit] ? 1 : 0), Math.max(0, matches.length - 1)));
+                  if (e.key === "Escape") setSearching(false);
+                }}
+                placeholder="Search this chat"
+                aria-label="Search this chat"
+                className="w-full bg-transparent text-[15px] placeholder:text-white/40 focus:outline-none"
+              />
+              {query.trim() && <span className="shrink-0 text-[12px] tabular-nums text-white/50">{matches.length ? `${hit + 1} of ${matches.length}` : "None"}</span>}
+            </label>
+            <button
+              onClick={() => showHit(Math.min(hit + 1, matches.length - 1))}
+              disabled={hit >= matches.length - 1}
+              aria-label="Older match"
+              className="grid h-10 w-10 place-items-center rounded-full bg-ui-raised disabled:opacity-30"
+            >
+              <ChevronDown className="h-5 w-5 rotate-180" />
+            </button>
+            <button
+              onClick={() => showHit(Math.max(hit - 1, 0))}
+              disabled={hit <= 0}
+              aria-label="Newer match"
+              className="grid h-10 w-10 place-items-center rounded-full bg-ui-raised disabled:opacity-30"
+            >
+              <ChevronDown className="h-5 w-5" />
+            </button>
+            <button
+              onClick={() => {
+                setSearching(false);
+                setQuery("");
+              }}
+              className="h-10 shrink-0 px-2 text-[14px] font-medium text-[var(--accent)]"
+            >
+              Done
+            </button>
+          </div>
+        )}
         {duetOn && <DuetReactions conversationId={id} rise={-360} />}
         <header className="flex shrink-0 flex-wrap items-start gap-x-3 px-4 pb-3 pt-[max(env(safe-area-inset-top),16px)] lg:px-6 lg:pt-5">
           <Link
@@ -228,14 +381,10 @@ export function ChatView({ id }: { id: string }) {
             </>
           ) : other ? (
             <>
-              <Avatar
-                user={other}
-                size={36}
-                online={isOnline}
-                ring="border-[#8f939c]"
-                className="mt-0.5 rounded-full ring-2 ring-white/70"
-              />
-              <div className="min-w-0 flex-1">
+              <button onClick={() => setProfile(true)} aria-label={`${other.name}'s profile`} className="mt-0.5 shrink-0 rounded-full">
+                <Avatar user={other} size={36} online={isOnline} ring="border-[#8f939c]" className="rounded-full ring-2 ring-white/70" />
+              </button>
+              <button onClick={() => setProfile(true)} className="min-w-0 flex-1 text-left">
                 <h1 className="truncate text-[26px] font-semibold leading-[0.98] tracking-[-0.035em]">
                   {first}
                   {rest.length > 0 && (
@@ -254,7 +403,7 @@ export function ChatView({ id }: { id: string }) {
                         : `@${other.username}`}
                   </p>
                 )}
-              </div>
+              </button>
             </>
           ) : null}
           {other ? (
@@ -281,7 +430,7 @@ export function ChatView({ id }: { id: string }) {
                 className={`grid h-9 w-11 place-items-center rounded-full ring-1 backdrop-blur-md transition ${
                   duetOn
                     ? "bg-white text-black ring-white"
-                    : "bg-[#4a4d57]/70 ring-white/15 hover:bg-[#4a4d57]"
+                    : "bg-ui-glass/70 ring-white/15 hover:bg-ui-glass"
                 }`}
               >
                 <HeadphonesIcon className="h-4 w-4" />
@@ -295,11 +444,10 @@ export function ChatView({ id }: { id: string }) {
                 key={label}
                 aria-label={label}
                 onClick={() => {
-                  if (label === "Video call") return setNotice("Video calls are coming soon");
-                  if (!other || !allowed) return setNotice("You can only call people in your circle");
-                  void startCall(id, other);
+                  if (!other || !allowed) return setNotice(blocked ? "Unblock them to call" : "You can only call people in your circle");
+                  void startCall(id, other, { video: label === "Video call" });
                 }}
-                className="grid h-9 w-11 place-items-center rounded-full bg-[#4a4d57]/70 ring-1 ring-white/15 backdrop-blur-md transition hover:bg-[#4a4d57]"
+                className="grid h-9 w-11 place-items-center rounded-full bg-ui-glass/70 ring-1 ring-white/15 backdrop-blur-md transition hover:bg-ui-glass"
               >
                 <Icon className="h-4 w-4" />
               </button>
@@ -343,11 +491,26 @@ export function ChatView({ id }: { id: string }) {
                 Loading messages…
               </p>
             )}
+            {conversation?.plain ? (
+              <p className="mx-auto mb-1 mt-1 max-w-[320px] rounded-xl bg-black/20 px-3 py-1.5 text-center text-[11px] leading-snug text-white/70 backdrop-blur-sm">
+                {conversation.standin?.on
+                  ? <><Sparkles className="mr-1 inline h-3 w-3 -translate-y-px" />Your AI stand-in is on here. Messages in this chat aren&apos;t end-to-end encrypted while it is.</>
+                  : <><LockOpen className="mr-1 inline h-3 w-3 -translate-y-px" />Messages in this chat aren&apos;t end-to-end encrypted.</>}
+              </p>
+            ) : sealing && (
+              <p className="mx-auto mb-1 mt-1 max-w-[320px] rounded-xl bg-black/20 px-3 py-1.5 text-center text-[11px] leading-snug text-white/70 backdrop-blur-sm">
+                {sealing.on
+                  ? <><Lock className="mr-1 inline h-3 w-3 -translate-y-px" />Messages here are end-to-end encrypted. Only the people in this chat can read them.</>
+                  : <><LockOpen className="mr-1 inline h-3 w-3 -translate-y-px" />{`Not encrypted yet: ${sealing.waitingFor
+                      .map((u) => (group ? (members.find((x) => x.id === u)?.name.split(" ")[0] ?? "someone") : other?.name.split(" ")[0]))
+                      .join(", ")} needs to open the updated deChat.`}</>}
+              </p>
+            )}
             {thread?.length === 0 && other && group && (
               <div className="py-16 text-center">
                 <GroupAvatar members={members} meId={me.id} size={64} className="mx-auto" />
                 <p className="mt-3 text-[15px] font-semibold">This is the start of {other.name}</p>
-                <p className="mt-1 text-sm text-white/70">Say hi to everyone 👋 or start a Duet together</p>
+                <p className="mt-1 text-sm text-white/70">Say hi to everyone <Hand className="inline h-3.5 w-3.5 -translate-y-px" /> or start a Duet together</p>
               </div>
             )}
             {thread?.length === 0 && other && !group && (
@@ -356,7 +519,7 @@ export function ChatView({ id }: { id: string }) {
                 <p className="mt-3 text-[15px] font-semibold">
                   This is the start of your chat with {other.name.split(" ")[0]}
                 </p>
-                <p className="mt-1 text-sm text-white/70">Say hi 👋</p>
+                <p className="mt-1 text-sm text-white/70">Say hi <Hand className="inline h-3.5 w-3.5 -translate-y-px" /></p>
               </div>
             )}
             {thread?.map((m, i) => {
@@ -385,9 +548,9 @@ export function ChatView({ id }: { id: string }) {
                     message={m}
                     mine={m.senderId === me.id}
                     grouped={grouped || showName}
-                    seen={m.id === lastSeenId}
+                    tick={tickOf(m)}
                     onRetry={() => retry(m)}
-                    onCallBack={other && allowed && !group ? () => void startCall(id, other) : undefined}
+                    onCallBack={other && allowed && !group ? () => void startCall(id, other, { video: /video/i.test(m.text) }) : undefined}
                     nameOf={nameOf}
                     onReply={allowed && !m.status ? () => setContext({ kind: "reply", message: m }) : undefined}
                     onEdit={
@@ -395,6 +558,7 @@ export function ChatView({ id }: { id: string }) {
                         ? () => setContext({ kind: "edit", message: m })
                         : undefined
                     }
+                    onDelete={!m.status ? () => setDeleting(m) : undefined}
                     onJump={(target) => {
                       if (!jumpToMessage(scrollRef.current, target)) setNotice("That message is too far back");
                     }}
@@ -405,7 +569,7 @@ export function ChatView({ id }: { id: string }) {
             {typingNow && (
               <div className="mt-1.5 flex justify-start">
                 <div
-                  className="flex gap-1 rounded-[12px] bg-white/[0.22] px-3 py-2.5 backdrop-blur-sm"
+                  className="flex gap-1 rounded-[12px] bg-ui-bubble px-3 py-2.5 backdrop-blur-sm"
                   aria-label="Typing"
                 >
                   {[0, 1, 2].map((d) => (
@@ -422,6 +586,21 @@ export function ChatView({ id }: { id: string }) {
         </div>
       </div>
 
+      {deleting && (
+        <DeleteSheet
+          message={deleting}
+          mine={deleting.senderId === me.id}
+          onClose={() => setDeleting(null)}
+          onDelete={(scope) => {
+            const m = deleting;
+            setDeleting(null);
+            deleteMessage(m, scope)
+              .then(() => setNotice(scope === "me" ? "Deleted for you" : "Deleted for everyone"))
+              .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't delete that"));
+          }}
+        />
+      )}
+
       {allowed ? (
         <Composer
           context={context}
@@ -436,8 +615,9 @@ export function ChatView({ id }: { id: string }) {
             }
             const reply = ctx?.kind === "reply" ? ctx.message : null;
             if (!staged.length) return send(id, text, reply);
-            staged.forEach((f, i) => void sendFile(id, f, i === 0 ? text : "", undefined, i === 0 ? reply : null));
+            staged.forEach((f, i) => void sendFile(id, f, i === 0 ? text : "", undefined, i === 0 ? reply : null, viewOnce));
             setStaged([]);
+            setViewOnce(false);
           }}
           onTyping={() => notifyTyping(id)}
           onVoice={(note) => {
@@ -455,12 +635,19 @@ export function ChatView({ id }: { id: string }) {
           disabled={!conversation}
           staged={staged}
           onStage={stage}
-          onUnstage={(i) => setStaged((s) => s.filter((_, j) => j !== i))}
+          onUnstage={(i) => {
+            setStaged((s) => s.filter((_, j) => j !== i));
+            if (staged.length <= 1) setViewOnce(false);
+          }}
+          viewOnce={viewOnce}
+          onViewOnce={() => setViewOnce((v) => !v)}
         />
       ) : (
         other && (
           <OutsideCircle
             name={other.name.split(" ")[0]}
+            blocked={blocked}
+            onUnblock={() => useChatStore.getState().unblockUser(other.id)}
             incoming={incoming}
             outgoing={outgoing}
             onAdd={() => addToCircle(other.id)}
@@ -472,42 +659,29 @@ export function ChatView({ id }: { id: string }) {
   );
 }
 
-/** Id of my latest message the other person has read, for the "Seen" label. */
-function lastMine(
-  thread: Message[] | undefined,
-  meId: string,
-  otherReadAt: number,
-) {
-  if (!thread) return null;
-  for (let i = thread.length - 1; i >= 0; i--) {
-    const m = thread[i];
-    if (m.senderId !== meId) return null; // they replied after; no receipt needed
-    if (!m.status && m.createdAt <= otherReadAt) return m.id;
-  }
-  return null;
-}
-
 function Bubble({
   message: m,
   mine,
   grouped,
-  seen,
+  tick,
   onRetry,
   onCallBack,
   nameOf,
   onReply,
   onEdit,
+  onDelete,
   onJump,
 }: {
   message: Message;
   mine: boolean;
   grouped: boolean;
-  seen: boolean;
+  tick?: Tick;
   onRetry: () => void;
   onCallBack?: () => void;
   nameOf: (userId: string) => string;
   onReply?: () => void;
   onEdit?: () => void;
+  onDelete?: () => void;
   onJump: (messageId: string) => void;
 }) {
   if (!m.file && m.text.startsWith(CALL_PREFIX)) {
@@ -515,10 +689,10 @@ function Bubble({
     return (
       <div className={`flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-1.5" : "mt-4"} animate-[pop-in_200ms_ease-out]`}>
         <div
-          className={`flex items-center gap-2.5 rounded-[16px] py-2 pl-2 pr-2 backdrop-blur-sm ${mine ? "bg-[#4b4e59]/80" : "bg-white/[0.22]"}`}
+          className={`flex items-center gap-2.5 rounded-[16px] py-2 pl-2 pr-2 backdrop-blur-sm ${mine ? "bg-ui-glass/80" : "bg-ui-bubble"}`}
         >
           <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${missed ? "bg-[#ff4d5e]/90" : "bg-black/30"}`}>
-            <PhoneIcon className={`h-4 w-4 ${missed ? "rotate-[135deg]" : ""}`} />
+            {/video/i.test(m.text) ? <VideoIcon className="h-4 w-4" /> : <PhoneIcon className={`h-4 w-4 ${missed ? "rotate-[135deg]" : ""}`} />}
           </span>
           <span className="min-w-0 pr-1">
             <span className="block text-[13px] font-semibold">{m.text.slice(CALL_PREFIX.length)}</span>
@@ -538,8 +712,10 @@ function Bubble({
   }
   const long = m.text.length > 30 || m.text.includes("\n") || !!m.replyTo;
   const time = (
-    <span className="text-[9px] text-white/60">
-      {m.status === "sending" ? "Sending…" : `${m.editedAt ? "edited · " : ""}${formatClock(m.createdAt)}`}
+    <span className="inline-flex items-center gap-1 text-[9px] text-white/60">
+      {mine && m.byAi && <span title="Your AI stand-in wrote this" className="inline-flex items-center gap-0.5"><Sparkles className="h-2.5 w-2.5" /> AI ·</span>}
+      {`${m.editedAt ? "edited · " : ""}${formatClock(m.createdAt)}`}
+      <Ticks tick={tick} />
     </span>
   );
   const quote = m.replyTo ? (
@@ -547,13 +723,56 @@ function Bubble({
   ) : null;
   /** Reply/edit/copy gestures around the bubble (not while it's still sending). */
   const shell = (bubble: React.ReactNode) =>
-    onReply ? (
-      <MessageShell mine={mine} onReply={onReply} onEdit={onEdit} text={m.text}>
+    onReply || onDelete ? (
+      <MessageShell mine={mine} onReply={onReply} onEdit={onEdit} onDelete={onDelete} text={m.text}>
         {bubble}
       </MessageShell>
     ) : (
       bubble
     );
+
+  // Deleted for everyone: just a line saying so (it can still be removed from your own view).
+  if (m.deletedAt) {
+    return (
+      <div data-msg={m.id} className={`flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-1.5" : "mt-4"}`}>
+        <MessageShell mine={mine} onDelete={onDelete} text="">
+          <div className={`flex items-center gap-1.5 rounded-[16px] px-3.5 py-2 text-[13px] italic text-white/55 backdrop-blur-sm ${mine ? "bg-ui-glass/50" : "bg-ui-bubble"}`}>
+            <Ban className="h-3.5 w-3.5 shrink-0" />
+            {mine ? "You deleted this message" : "This message was deleted"}
+            <span className="ml-1 not-italic text-[9px] text-white/45">{formatClock(m.createdAt)}</span>
+          </div>
+        </MessageShell>
+      </div>
+    );
+  }
+
+  if (!m.file && m.text.startsWith(NOTE_PREFIX)) {
+    return (
+      <div data-msg={m.id} className="my-3 flex justify-center">
+        <span className="max-w-[86%] rounded-xl bg-black/20 px-3 py-1.5 text-center text-[11.5px] leading-snug text-white/80 backdrop-blur-sm">
+          <IconText text={m.text} className="mr-1 inline h-3 w-3 -translate-y-px" />
+        </span>
+      </div>
+    );
+  }
+
+  if (m.locked) {
+    return (
+      <div data-msg={m.id} className={`flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-1.5" : "mt-4"}`}>
+        <div className={`rounded-[16px] px-3.5 py-2 text-[13px] italic text-white/60 backdrop-blur-sm ${mine ? "bg-ui-glass/60" : "bg-ui-bubble"}`}>
+          <Lock className="mr-1 inline h-3 w-3 -translate-y-px" />Can&apos;t open this message on this device <span className="not-italic">{time}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (m.viewOnce && m.file) {
+    return (
+      <div data-msg={m.id} className={`flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-1.5" : "mt-4"} animate-[pop-in_200ms_ease-out]`}>
+        {shell(<ViewOnceBubble message={m} mine={mine} time={time} onRetry={onRetry} />)}
+      </div>
+    );
+  }
 
   if (m.sticker) {
     return (
@@ -575,7 +794,6 @@ function Bubble({
             Not sent · Tap to retry
           </button>
         )}
-        {seen && <span className="mt-1 text-[10px] text-white/70">Seen</span>}
       </div>
     );
   }
@@ -583,7 +801,7 @@ function Bubble({
   if (m.file) {
     const visual = isVisual(m.file);
     const audio = mediaKind(m.file.type) === "audio";
-    const bg = mine ? "bg-[#4b4e59]/80" : "bg-white/[0.24]";
+    const bg = mine ? "bg-ui-glass/80" : "bg-ui-bubble";
     const caption = m.text ? (
       <p className="selectable whitespace-pre-wrap break-words px-1.5 pb-0.5 pt-1.5 text-[13px] leading-[1.38]">
         {m.text}
@@ -647,7 +865,6 @@ function Bubble({
             Not sent · Tap to retry
           </button>
         )}
-        {seen && <span className="mt-1 text-[10px] text-white/70">Seen</span>}
       </div>
     );
   }
@@ -660,7 +877,7 @@ function Bubble({
       {shell(
       <div
         className={`selectable max-w-[78vw] whitespace-pre-wrap break-words rounded-[12px] px-2.5 py-1.5 text-[13px] leading-[1.38] backdrop-blur-sm sm:max-w-[min(78vw,520px)] lg:max-w-[min(62vw,560px)] ${
-          mine ? "bg-[#4b4e59]/75" : "bg-white/[0.22]"
+          mine ? "bg-ui-glass/75" : "bg-ui-bubble"
         } ${m.status === "sending" ? "opacity-70" : ""} ${m.status === "failed" ? "ring-1 ring-red-300/70" : ""}`}
       >
         {quote}
@@ -685,7 +902,6 @@ function Bubble({
           Not sent · Tap to retry
         </button>
       )}
-      {seen && <span className="mt-1 text-[10px] text-white/70">Seen</span>}
     </div>
   );
 }
@@ -704,9 +920,13 @@ function Composer({
   onSticker,
   onError,
   onReuse,
+  viewOnce,
+  onViewOnce,
 }: {
   /** Open "My files" to send something already uploaded. */
   onReuse: () => void;
+  viewOnce: boolean;
+  onViewOnce: () => void;
   context: ComposerContext;
   contextName: string;
   onCancelContext: () => void;
@@ -816,14 +1036,31 @@ function Composer({
         />
       )}
       {staged.length > 0 && !editing && (
-        <div className="no-scrollbar mx-auto mb-2.5 flex max-w-3xl gap-2 overflow-x-auto">
-          {staged.map((f, i) => (
-            <StagedFile
-              key={`${f.name}-${f.size}-${f.lastModified}-${i}`}
-              file={f}
-              onRemove={() => onUnstage(i)}
-            />
-          ))}
+        <div className="mx-auto mb-2.5 flex max-w-3xl items-center gap-2">
+          <div className="no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto">
+            {staged.map((f, i) => (
+              <StagedFile
+                key={`${f.name}-${f.size}-${f.lastModified}-${i}`}
+                file={f}
+                onRemove={() => onUnstage(i)}
+              />
+            ))}
+          </div>
+          {staged.some((f) => /^(image|video)\//.test(f.type)) && (
+            <button
+              type="button"
+              onClick={onViewOnce}
+              aria-pressed={viewOnce}
+              aria-label="View once"
+              title={viewOnce ? "View once: on" : "View once: off"}
+              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-semibold ring-1 transition active:scale-95 ${
+                viewOnce ? "bg-white text-black ring-white" : "bg-ui-raised text-white/80 ring-white/15"
+              }`}
+            >
+              <span className={`grid h-5 w-5 place-items-center rounded-full border-[1.5px] text-[11px] font-bold ${viewOnce ? "border-black" : "border-current"}`}>1</span>
+              {viewOnce ? "View once" : "Once"}
+            </button>
+          )}
         </div>
       )}
       <input
@@ -845,11 +1082,11 @@ function Composer({
           onSend={sendVoice}
         />
       ) : (
-        <div className="relative mx-auto flex min-h-[46px] max-w-3xl items-end rounded-[24px] bg-[#0f0f10] py-1.5 pl-1.5 pr-1.5 ring-1 ring-white/15 focus-within:ring-white/30">
+        <div className="relative mx-auto flex min-h-[46px] max-w-3xl items-end rounded-[24px] bg-ui-field py-1.5 pl-1.5 pr-1.5 ring-1 ring-white/15 focus-within:ring-white/30">
           {attachMenu && (
             <>
               <button type="button" aria-label="Close menu" className="fixed inset-0 z-20 cursor-default" onClick={() => setAttachMenu(false)} />
-              <div role="menu" className="absolute bottom-[calc(100%+8px)] left-0 z-30 w-56 overflow-hidden rounded-2xl bg-[#1a1a1d] p-1 shadow-2xl ring-1 ring-white/12 animate-[pop-in_150ms_ease-out]">
+              <div role="menu" className="absolute bottom-[calc(100%+8px)] left-0 z-30 w-56 overflow-hidden rounded-2xl bg-ui-raised p-1 shadow-2xl ring-1 ring-white/12 animate-[pop-in_150ms_ease-out]">
                 <button
                   type="button"
                   role="menuitem"
@@ -870,7 +1107,7 @@ function Composer({
                   }}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[14px] hover:bg-white/[0.07]"
                 >
-                  <span className="w-4 text-center text-[15px] leading-none">🗂️</span> From my files
+                  <FolderOpen className="h-4 w-4" /> From my files
                 </button>
               </div>
             </>
@@ -943,7 +1180,7 @@ function Composer({
               onClick={voice.start}
               disabled={disabled || voice.state === "starting"}
               aria-label="Record voice message"
-              className="grid h-[34px] w-[46px] shrink-0 place-items-center rounded-full bg-[#3a3b40] text-white transition hover:bg-[#4b4c53] active:scale-95 disabled:opacity-50"
+              className="grid h-[34px] w-[46px] shrink-0 place-items-center rounded-full bg-ui-chip text-white transition hover:bg-ui-chip-hover active:scale-95 disabled:opacity-50"
             >
               <MicIcon className="h-[18px] w-[18px]" />
             </button>
@@ -952,7 +1189,7 @@ function Composer({
               type="submit"
               aria-label={editing ? "Save edit" : "Send"}
               disabled={(editing ? !draft.trim() && !context.message.file : !draft.trim() && !staged.length) || disabled}
-              className="grid h-[34px] w-[46px] shrink-0 place-items-center rounded-full bg-[#3a3b40] text-white transition enabled:hover:bg-[#4b4c53] enabled:active:scale-95 disabled:opacity-50"
+              className="grid h-[34px] w-[46px] shrink-0 place-items-center rounded-full bg-ui-chip text-white transition enabled:hover:bg-ui-chip-hover enabled:active:scale-95 disabled:opacity-50"
             >
               <SendIcon className="h-4 w-4" />
             </button>
@@ -995,9 +1232,9 @@ function StickerView({ sticker, mine, sending }: { sticker: Sticker; mine: boole
               .catch(() => {})
               .finally(() => window.setTimeout(() => setMenu(false), 900));
           }}
-          className="absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-full bg-[#18181b] px-3 py-1.5 text-[12px] font-semibold shadow-lg ring-1 ring-white/15 animate-[pop-in_150ms_ease-out]"
+          className="absolute left-0 top-full z-10 mt-1 whitespace-nowrap rounded-full bg-ui-raised px-3 py-1.5 text-[12px] font-semibold shadow-lg ring-1 ring-white/15 animate-[pop-in_150ms_ease-out]"
         >
-          {saved || done ? `✓ In your ${gif ? "GIFs" : "stickers"}` : `＋ Save to my ${gif ? "GIFs" : "stickers"}`}
+          {saved || done ? <><Check className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />In your {gif ? "GIFs" : "stickers"}</> : <><Plus className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />Save to my {gif ? "GIFs" : "stickers"}</>}
         </button>
       )}
     </div>
@@ -1017,7 +1254,7 @@ function StagedFile({ file, onRemove }: { file: File; onRemove: () => void }) {
   }, [file]);
 
   return (
-    <div className="relative flex h-16 shrink-0 items-center gap-2 overflow-hidden rounded-xl bg-[#1a1a1d] ring-1 ring-white/10 animate-[pop-in_150ms_ease-out]">
+    <div className="relative flex h-16 shrink-0 items-center gap-2 overflow-hidden rounded-xl bg-ui-raised ring-1 ring-white/10 animate-[pop-in_150ms_ease-out]">
       {url && file.type.startsWith("image/") ? (
         // eslint-disable-next-line @next/next/no-img-element -- local preview
         <img src={url} alt={file.name} className="h-16 w-16 object-cover" />
@@ -1051,12 +1288,16 @@ function StagedFile({ file, onRemove }: { file: File; onRemove: () => void }) {
 /** Shown instead of the composer when this person isn't (or is no longer) in your circle. */
 function OutsideCircle({
   name,
+  blocked,
+  onUnblock,
   incoming,
   outgoing,
   onAdd,
   onRemove,
 }: {
   name: string;
+  blocked: boolean;
+  onUnblock: () => Promise<void>;
   incoming: boolean;
   outgoing: boolean;
   onAdd: () => Promise<void>;
@@ -1069,9 +1310,21 @@ function OutsideCircle({
   };
   const btn =
     "h-9 rounded-full px-4 text-[13px] font-semibold transition disabled:opacity-50";
+  if (blocked) {
+    return (
+      <div className="shrink-0 px-4 pb-[max(env(safe-area-inset-bottom),18px)] pt-3.5 lg:px-6 lg:pb-4">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-[22px] bg-ui-field px-5 py-3 ring-1 ring-white/15">
+          <p className="text-[13px] text-white/70">You blocked {name}. They can&apos;t message or call you.</p>
+          <button disabled={busy} onClick={() => act(onUnblock)} className={`${btn} bg-white text-black`}>
+            Unblock
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="shrink-0 px-4 pb-[max(env(safe-area-inset-bottom),18px)] pt-3.5 lg:px-6 lg:pb-4">
-      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-[22px] bg-[#0f0f10] px-5 py-3 ring-1 ring-white/15">
+      <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 rounded-[22px] bg-ui-field px-5 py-3 ring-1 ring-white/15">
         <p className="text-[13px] text-white/70">
           {incoming
             ? `${name} wants to join your circle.`
@@ -1118,4 +1371,148 @@ function OutsideCircle({
       </div>
     </div>
   );
+}
+
+/** A view-once photo/video: a tap-to-open pill (never a preview), then "Opened". */
+function ViewOnceBubble({ message: m, mine, time, onRetry }: { message: Message; mine: boolean; time: React.ReactNode; onRetry: () => void }) {
+  const meId = useChatStore((s) => s.me.id);
+  const [open, setOpen] = useState(false);
+  const video = m.file!.type.startsWith("video/");
+  const what = video ? "Video" : "Photo";
+  const openedBy = m.openedBy ?? [];
+  const openedByMe = openedBy.includes(meId);
+  const canOpen = !mine && !openedByMe && !m.status;
+  const label = mine
+    ? m.status === "failed"
+      ? "Not sent"
+      : m.status === "sending"
+        ? `${what} · ${Math.round((m.progress ?? 0) * 100)}%`
+        : openedBy.length
+          ? "Opened"
+          : what
+    : openedByMe
+      ? "Opened"
+      : what;
+  return (
+    <>
+      <button
+        type="button"
+        disabled={!canOpen && m.status !== "failed"}
+        onClick={() => (m.status === "failed" ? onRetry() : canOpen && setOpen(true))}
+        className={`flex items-center gap-2.5 rounded-[16px] py-2 pl-2 pr-3.5 text-left backdrop-blur-sm transition enabled:active:scale-[0.98] ${mine ? "bg-ui-glass/80" : "bg-ui-bubble"}`}
+      >
+        <span
+          className={`grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 text-[14px] font-bold ${
+            canOpen ? "border-[var(--accent)] text-[var(--accent)]" : "border-white/30 text-white/45"
+          } ${label === "Opened" ? "border-dashed" : ""}`}
+        >
+          1
+        </span>
+        <span className="min-w-0">
+          <span className={`block text-[13.5px] font-semibold ${label === "Opened" ? "text-white/55" : ""}`}>{label}</span>
+          <span className="flex items-center gap-1.5 text-[10px] text-white/55">
+            {canOpen ? "Tap to view once ·" : null}
+            {time}
+          </span>
+        </span>
+      </button>
+      {open && <ViewOnceViewer message={m} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/**
+ * Full screen, once. The photo/video is fetched whole into memory, the server is told it's been
+ * opened (it then refuses it to me and deletes it once everyone has seen it), and it's gone on close.
+ */
+function ViewOnceViewer({ message: m, onClose }: { message: Message; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const video = m.file!.type.startsWith("video/");
+
+  useEffect(() => {
+    let alive = true;
+    let objectUrl: string | null = null;
+    openOnce(m)
+      .then((blob) => {
+        if (!alive) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch((e) => alive && setError(e instanceof Error ? e.message : "Couldn't open it"));
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [m]);
+
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+
+  const block = (e: React.SyntheticEvent) => e.preventDefault();
+  // On <body>: the chat pane is transformed, which would trap a fixed overlay inside it.
+  return createPortal(
+    <div
+      role="dialog"
+      aria-label="View once"
+      className="keep-dark fixed inset-0 z-[70] flex flex-col bg-black text-white animate-[fade-in_150ms_ease-out]"
+      onContextMenu={block}
+    >
+      <div className="flex items-center justify-between px-4 pt-[max(env(safe-area-inset-top),14px)]">
+        <span className="flex items-center gap-2 text-[13px] font-semibold">
+          <span className="grid h-6 w-6 place-items-center rounded-full border-2 border-white text-[11px]">1</span>
+          View once
+        </span>
+        <button onClick={onClose} aria-label="Close" className="grid h-10 w-10 place-items-center rounded-full bg-white/10">
+          <CloseIcon className="h-5 w-5" />
+        </button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center p-3">
+        {error ? (
+          <p className="px-8 text-center text-[14px] text-white/70">{error}</p>
+        ) : !url ? (
+          <p className="text-[13px] text-white/60">Opening…</p>
+        ) : video ? (
+          <video
+            src={url}
+            autoPlay
+            playsInline
+            controls
+            controlsList="nodownload noplaybackrate noremoteplayback"
+            disablePictureInPicture
+            onContextMenu={block}
+            className="max-h-full max-w-full"
+          />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element -- a one-time blob
+          <img src={url} alt="View once photo" draggable={false} onContextMenu={block} className="pointer-events-none max-h-full max-w-full select-none object-contain" />
+        )}
+      </div>
+      {m.text && url && <p className="px-6 pb-3 text-center text-[14px] text-white/90">{m.text}</p>}
+      <p className="pb-[max(env(safe-area-inset-bottom),16px)] text-center text-[11.5px] text-white/45">It can&apos;t be opened again after you close it.</p>
+    </div>,
+    document.body,
+  );
+}
+
+/** One download + "opened" per message, however many times the viewer mounts. */
+const opening = new Map<string, Promise<Blob>>();
+function openOnce(m: Message) {
+  let p = opening.get(m.id);
+  if (!p) {
+    p = (async () => {
+      const blob = await fileBlob(m.file!).catch((e: { status?: number }) => {
+        throw new Error(e?.status === 404 ? "This has already been opened or has expired" : "Couldn't open it");
+      });
+      await api(`/api/conversations/${m.conversationId}/messages/${m.id}/open`, { method: "POST" });
+      return blob;
+    })();
+    opening.set(m.id, p);
+    // Forget it once settled and a moment has passed: it can't be opened again anyway.
+    p.catch(() => {}).finally(() => window.setTimeout(() => opening.delete(m.id), 60_000));
+  }
+  return p;
 }

@@ -1,47 +1,32 @@
 "use client";
 
+import { Hand } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { useAccount } from "./account-sheet";
 import { useInstallHold } from "./install-prompt";
 import { useChatStore } from "./chat-store";
 import { PhoneVerify } from "./phone-verify";
 import { LIMITS } from "@/lib/types";
 
 const NOTICES: Record<string, { ok: boolean; text: string }> = {
-  google_linked: { ok: true, text: "Google connected. Use “Continue with Google” to log in from now on." },
+  google_linked: { ok: true, text: "Google connected. You can log in with Google or your username and password." },
   google_taken: { ok: false, text: "That Google account is already used by another deChat account." },
   google_failed: { ok: false, text: "Couldn't connect Google. Please try again." },
   google_expired: { ok: false, text: "That took too long. Please try again." },
   google_cancelled: { ok: false, text: "Google connection cancelled." },
 };
 
-/** When "Attach Gmail" was last skipped on this device; it comes back 2 days later. */
-const SKIP_KEY = "dechat.gmailSkippedAt";
-const SKIP_FOR_MS = 2 * 86_400_000;
-
-function skippedRecently() {
-  try {
-    return Date.now() - Number(localStorage.getItem(SKIP_KEY) ?? 0) < SKIP_FOR_MS;
-  } catch {
-    return false;
-  }
-}
-
 type Step = "name" | "claim" | "phone";
 
 /**
  * - After the first "Continue with Google" (/?welcome=1): pick a username, or merge into
  *   an older deChat account, then add a phone.
- * - Older password accounts without Google: a step to attach a Gmail account (skip = back in 2 days).
  * - The result of connecting Google (/?account=…).
  */
 export function WelcomeSheet() {
   const { me, updateProfile } = useChatStore(useShallow((s) => ({ me: s.me, updateProfile: s.updateProfile })));
-  const [account] = useAccount();
   const [welcome, setWelcome] = useState(false);
   const [checkedUrl, setCheckedUrl] = useState(false);
-  const [skipped, setSkipped] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [old, setOld] = useState({ username: "", password: "" });
@@ -68,11 +53,8 @@ export function WelcomeSheet() {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
-  const mustLink = checkedUrl && !welcome && !skipped && !!account && !account.google && !!me.id && !skippedRecently();
-
-  // The install banner waits until these sheets are done (attach Gmail before installing:
-  // the installed app often can't see the phone's Google sign-in).
-  const holding = mustLink || (welcome && !!me.id);
+  // The install banner waits until the welcome steps are done.
+  const holding = checkedUrl && welcome && !!me.id;
   useEffect(() => {
     useInstallHold.setState({ held: holding });
   }, [holding]);
@@ -113,7 +95,7 @@ export function WelcomeSheet() {
   };
 
   const field =
-    "h-12 w-full rounded-full bg-[#0f0f10] px-5 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
+    "h-12 w-full rounded-full bg-ui-field px-5 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
 
   const sheet = (label: string, children: React.ReactNode) => (
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-stretch sm:justify-end sm:p-0">
@@ -121,7 +103,7 @@ export function WelcomeSheet() {
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="side-sheet no-scrollbar max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-[#0d0d0f] px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-6 text-white ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
+        className="side-sheet no-scrollbar max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-ui-base px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-6 text-white ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
       >
         {children}
       </div>
@@ -141,41 +123,12 @@ export function WelcomeSheet() {
         </div>
       )}
 
-      {mustLink &&
-        sheet(
-          "Attach your Gmail account",
-          <div className="flex flex-col gap-3">
-            <h2 className="text-[22px] font-semibold tracking-[-0.02em]">Attach your Gmail account</h2>
-            <p className="text-[13.5px] leading-relaxed text-white/65">
-              Hi {me.name.split(" ")[0]}, deChat now logs in with Google. Attach your Gmail account to keep using your chats.
-              It takes a few seconds and you&apos;ll never need a password again.
-            </p>
-            <a
-              href="/api/auth/google?link=1"
-              className="mt-2 flex h-12 items-center justify-center gap-3 rounded-full bg-white text-[15px] font-semibold text-black"
-            >
-              Attach Gmail account
-            </a>
-            <button
-              onClick={() => {
-                try {
-                  localStorage.setItem(SKIP_KEY, String(Date.now()));
-                } catch {}
-                setSkipped(true);
-              }}
-              className="pt-1 text-[13px] text-white/55 hover:underline"
-            >
-              Skip for now
-            </button>
-          </div>,
-        )}
-
       {welcome &&
         me.id &&
         sheet(
           "Welcome to deChat",
           <>
-            <h2 className="text-[22px] font-semibold tracking-[-0.02em]">Welcome, {me.name.split(" ")[0]} 👋</h2>
+            <h2 className="text-[22px] font-semibold tracking-[-0.02em]">Welcome, {me.name.split(" ")[0]} <Hand className="inline h-5 w-5 -translate-y-0.5" /></h2>
             {step === "name" && (
               <form
                 onSubmit={(e) => {
@@ -187,7 +140,7 @@ export function WelcomeSheet() {
                 <p className="text-[13px] leading-relaxed text-white/60">
                   Pick your username. Friends find you by your exact @username, so make it easy to share.
                 </p>
-                <label className="flex h-12 items-center rounded-full bg-[#0f0f10] px-5 ring-1 ring-white/15 focus-within:ring-white/35">
+                <label className="flex h-12 items-center rounded-full bg-ui-field px-5 ring-1 ring-white/15 focus-within:ring-white/35">
                   <span className="text-white/40">@</span>
                   <input
                     value={value}

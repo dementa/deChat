@@ -1,12 +1,16 @@
-import { isMember, isRoom, memberIds, otherMember } from "@/server/chat";
-import { inCircle } from "@/server/circle";
+import { randomUUID } from "node:crypto";
+import { isMember, isPlainChat, isRoom, memberIds, otherMember } from "@/server/chat";
+import { blockReason, inCircle } from "@/server/circle";
 import { db } from "@/server/db";
-import { duetLibrary, duets, forgetMedia, isInLibrary, songTitle, youtubeSong, type Song } from "@/server/duet";
+import { addDuetComment, duetComments, duetLibrary, duets, forgetMedia, isInLibrary, movieSong, songTitle, youtubeSong, type Song } from "@/server/duet";
+import { isMovieAdmin } from "@/server/movies";
 import { canAccessFile, getFile } from "@/server/files";
 import { error, json, readJson, withUser } from "@/server/http";
 import { pushTo } from "@/server/push";
 import { hub } from "@/server/realtime";
 import { DUET_REACTIONS } from "@/lib/types";
+import { allHaveKeys, checkEnvelope, KeyError } from "@/server/e2e";
+import { track } from "@/server/analytics";
 
 type Ctx = RouteContext<"/api/conversations/[id]/duet">;
 
@@ -14,7 +18,8 @@ export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   return withUser((user) => {
     if (!isMember(user.id, id)) return error("Chat not found", 404);
-    return json({ duet: duets.get(id), library: duetLibrary(id), serverNow: Date.now() });
+    const duet = duets.get(id);
+    return json({ duet, library: duetLibrary(id), comments: duet ? duetComments(id) : [], serverNow: Date.now() });
   });
 }
 
@@ -33,8 +38,10 @@ function songFor(fileId: unknown, userId: string, conversationId: string): Song 
 
 /**
  * Body: { action: "start" | "queue", fileId } | { action: "start" | "queue", youtube: link or id }
+ *     | { action: "start" | "queue", movie: deChat Movies video id }
  *     | { action: "duration", fileId, seconds } | { action: "unqueue", itemId } | { action: "move", itemId, to }
- *     | { action: "shuffle" } | { action: "next" } | { action: "ended", fileId }
+ *     | { action: "shuffle" } | { action: "next" } | { action: "prev" } | { action: "ended", fileId }
+ *     | { action: "repeat", mode: "off" | "all" | "one" }
  *     | { action: "play" | "pause" | "seek", position } | { action: "listen", here }
  *     | { action: "react", emoji } | { action: "stop" } | { action: "forget", fileId }
  */
@@ -49,7 +56,7 @@ export async function POST(req: Request, ctx: Ctx) {
       others = memberIds(id).filter((m) => m !== user.id);
     } else {
       const other = otherMember(user.id, id);
-      if (!other || !inCircle(user.id, other)) return error("You can only start a Duet with people in your circle", 403);
+      if (!other || !inCircle(user.id, other)) return error((other && blockReason(user.id, other)) || "You can only start a Duet with people in your circle", 403);
       others = [other];
     }
     const roomName = room ? ((db.prepare("SELECT name FROM conversations WHERE id = ?").get(id) as { name: string | null } | undefined)?.name ?? "Group") : "";
@@ -80,8 +87,9 @@ export async function POST(req: Request, ctx: Ctx) {
       return reply();
     };
 
-    /** The song/video the body names: an uploaded file, or a YouTube link. */
+    /** The song/video the body names: an uploaded file, a YouTube link, or a deChat Movies video. */
     const pick = async (): Promise<Song | Response> => {
+      if (typeof body.movie === "string") return movieSong(body.movie, isMovieAdmin(user)) ?? error("That movie isn't available", 404);
       if (typeof body.youtube === "string") {
         const found = await youtubeSong(id, body.youtube.slice(0, 500));
         return "error" in found ? error(found.error, 400) : found;
@@ -113,6 +121,22 @@ export async function POST(req: Request, ctx: Ctx) {
         if (!started && body.action === "next") return error("Nothing up next", 400);
         return reply();
       }
+      case "repeat": {
+        const mode = body.mode === "all" || body.mode === "one" ? body.mode : "off";
+        return reply(duets.setRepeat(id, mode));
+      }
+      case "prev": {
+        // Like a music player: a few seconds in, "previous" restarts the song; at the start it goes
+        // back to the song played before it here (and the current one plays again next).
+        const d = duets.get(id);
+        if (!d) return error("No Duet is playing", 404);
+        const at = d.playing ? d.position + (Date.now() - d.updatedAt) / 1000 : d.position;
+        const before = duetLibrary(id).find((m) => m.fileId !== d.fileId);
+        if (at > 3 || !before) return reply(duets.control(id, user.id, "play", 0));
+        duets.pushFront(id, { id: randomUUID(), fileId: d.fileId, title: d.title, duration: d.duration, kind: d.kind, addedBy: d.startedBy });
+        duets.start(id, user.id, { fileId: before.fileId, title: before.title, duration: before.duration, kind: before.kind });
+        return reply();
+      }
       case "play":
       case "pause":
       case "seek": {
@@ -132,11 +156,31 @@ export async function POST(req: Request, ctx: Ctx) {
         return reply(duets.learnDuration(id, String(body.fileId ?? ""), Number(body.seconds)));
       case "listen":
         return reply(duets.listen(id, user.id, body.here !== false));
+      case "comment": {
+        // Live chat while watching: not saved with the chat's messages, gone when the Duet ends.
+        if (!duets.get(id)) return error("No Duet is playing", 404);
+        const members = memberIds(id);
+        let enc: string | null = null;
+        try {
+          enc = body.enc ? checkEnvelope(body.enc, user.id, members) : null;
+        } catch (e) {
+          if (e instanceof KeyError) return error(e.message, e.status);
+          throw e;
+        }
+        const text = enc ? "" : String(body.text ?? "").trim().slice(0, 500);
+        if (!enc && !text) return error("Say something", 400);
+        if (!enc && !isPlainChat(id) && allHaveKeys(members)) return error("This chat is end-to-end encrypted. Reload deChat to keep chatting.", 426);
+        const replyTo = typeof body.replyTo === "string" && duetComments(id).some((c) => c.id === body.replyTo) ? body.replyTo : null;
+        addDuetComment(id, { id: randomUUID(), userId: user.id, text, enc, replyTo, at: Date.now() });
+        track(user.id, "duet", "comment");
+        return reply();
+      }
       case "react": {
         const emoji = String(body.emoji ?? "");
         if (!(DUET_REACTIONS as readonly string[]).includes(emoji)) return error("Unknown reaction", 400);
         if (!duets.get(id)) return error("No Duet is playing", 404);
         duets.react(id, user.id, emoji);
+        track(user.id, "duet", "react");
         return reply();
       }
       case "stop":

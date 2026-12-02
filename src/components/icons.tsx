@@ -237,3 +237,38 @@ export const SparkleIcon = (p: P) => (
     <path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z" />
   </svg>
 );
+
+/** A circle with a gap and a plus: post a story. */
+export const StoryIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M12 3a9 9 0 1 1-8.2 5.3" strokeDasharray="2.2 2.6" />
+    <path d="M12 8v8M8 12h8" />
+  </svg>
+);
+
+export const VolumeIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />
+    <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+  </svg>
+);
+
+export const MuteIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" />
+    <path d="m16 9.5 5 5M21 9.5l-5 5" />
+  </svg>
+);
+
+export const ShrinkIcon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+  </svg>
+);
+
+export const Forward10Icon = (p: P) => (
+  <svg {...base} {...p}>
+    <path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5" />
+    <text x="12" y="15.2" textAnchor="middle" fontSize="7" fontWeight="700" fill="currentColor" stroke="none">10</text>
+  </svg>
+);

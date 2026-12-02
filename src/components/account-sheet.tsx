@@ -1,9 +1,12 @@
 "use client";
 
+import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CloseIcon } from "./icons";
 import { PhoneVerify, type Account } from "./phone-verify";
+import { useChatStore } from "./chat-store";
 import { maskPhone } from "@/lib/phone";
+import { LIMITS } from "@/lib/types";
 
 /** My private details: email and verified phone (never shown to anyone else). */
 export function useAccount() {
@@ -73,19 +76,19 @@ export function AccountSheet({
   };
 
   const field =
-    "h-12 w-full rounded-full bg-[#0f0f10] px-5 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
+    "h-12 w-full rounded-full bg-ui-field px-5 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-stretch sm:justify-end sm:p-0" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Phone and email"
+        aria-label="Login, phone and email"
         onClick={(e) => e.stopPropagation()}
-        className="side-sheet no-scrollbar max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-[#0d0d0f] px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-5 ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
+        className="side-sheet no-scrollbar max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-ui-base px-5 pb-[max(env(safe-area-inset-bottom),24px)] pt-5 ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-[20px] font-semibold tracking-[-0.02em]">Phone & email</h2>
+          <h2 className="text-[20px] font-semibold tracking-[-0.02em]">Login, phone & email</h2>
           <button onClick={onClose} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-full bg-white/[0.08]">
             <CloseIcon className="h-4 w-4" />
           </button>
@@ -99,7 +102,7 @@ export function AccountSheet({
           <span className="flex-1">
             <span className="block text-[15px] font-medium">Google</span>
             <span className={`block text-[12px] ${account?.google ? "text-[var(--accent)]" : "text-white/50"}`}>
-              {!account ? "" : account.google ? "Connected ✓" : "Log in with one tap instead of a password"}
+              {!account ? "" : account.google ? <>Connected<Check className="ml-1 inline h-3.5 w-3.5 -translate-y-px" /></> : "Log in with one tap"}
             </span>
           </span>
           {account && !account.google && (
@@ -108,6 +111,7 @@ export function AccountSheet({
             </a>
           )}
         </div>
+        <PasswordRow account={account} onChange={onChange} />
 
         <h3 className="mt-6 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Phone</h3>
         <div className="mt-2">
@@ -115,7 +119,7 @@ export function AccountSheet({
             <div className="flex items-center gap-3 rounded-2xl bg-white/[0.05] px-4 py-3 ring-1 ring-white/10">
               <span className="flex-1">
                 <span className="block text-[15px] font-medium">{maskPhone(account.phone)}</span>
-                <span className="block text-[12px] text-[var(--accent)]">Verified ✓</span>
+                <span className="block text-[12px] text-[var(--accent)]">Verified<Check className="ml-1 inline h-3.5 w-3.5 -translate-y-px" /></span>
               </span>
               <button onClick={() => setAddingPhone(true)} className="text-[12.5px] text-white/70 hover:text-white">
                 Change
@@ -164,6 +168,109 @@ export function AccountSheet({
 
         {msg && <p className={`mt-4 text-center text-[13px] ${msg.ok ? "text-[var(--accent-soft)]" : "text-red-300"}`}>{msg.text}</p>}
       </div>
+    </div>
+  );
+}
+
+/** Username + password login, next to Google. Google-only accounts can add a password here. */
+function PasswordRow({ account, onChange }: { account: Account | null; onChange: (a: Account) => void }) {
+  const username = useChatStore((s) => s.me.username);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ current: "", password: "" });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const has = !!account?.password;
+
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/me/password", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(d?.error ?? "Couldn't save");
+      onChange(d.account);
+      setOpen(false);
+      setForm({ current: "", password: "" });
+      setMsg({ ok: true, text: has ? "Password changed" : `Password set. You can now log in as @${username}` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Couldn't save" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field =
+    "h-11 w-full rounded-full bg-ui-field px-4 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
+
+  return (
+    <div className="mt-2 rounded-2xl bg-white/[0.05] px-4 py-3 ring-1 ring-white/10">
+      <div className="flex items-center gap-3">
+        <span className="flex-1">
+          <span className="block text-[15px] font-medium">Username & password</span>
+          <span className={`block text-[12px] ${has ? "text-[var(--accent)]" : "text-white/50"}`}>
+            {!account ? "" : has ? <>Log in as @{username}<Check className="ml-1 inline h-3.5 w-3.5 -translate-y-px" /></> : "Add a password to log in without Google"}
+          </span>
+        </span>
+        {account && !open && (
+          <button
+            onClick={() => {
+              setOpen(true);
+              setMsg(null);
+            }}
+            className={has ? "text-[12.5px] text-white/70 hover:text-white" : "rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-black"}
+          >
+            {has ? "Change" : "Set"}
+          </button>
+        )}
+      </div>
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+          className="mt-3 flex flex-col gap-2"
+        >
+          <input type="text" autoComplete="username" value={username} readOnly hidden />
+          {has && (
+            <input
+              className={field}
+              type="password"
+              autoComplete="current-password"
+              placeholder="Current password"
+              aria-label="Current password"
+              required
+              value={form.current}
+              onChange={(e) => setForm((f) => ({ ...f, current: e.target.value }))}
+            />
+          )}
+          <input
+            className={field}
+            type="password"
+            autoComplete="new-password"
+            placeholder={`New password (min ${LIMITS.passwordMin} characters)`}
+            aria-label="New password"
+            required
+            minLength={LIMITS.passwordMin}
+            maxLength={LIMITS.passwordMax}
+            value={form.password}
+            onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setOpen(false)} className="h-10 rounded-full px-4 text-[13px] text-white/60">
+              Cancel
+            </button>
+            <button disabled={busy} className="h-10 rounded-full bg-white px-5 text-[13px] font-semibold text-black disabled:opacity-50">
+              {busy ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      )}
+      {msg && <p className={`mt-2 text-[12.5px] ${msg.ok ? "text-[var(--accent-soft)]" : "text-red-300"}`}>{msg.text}</p>}
     </div>
   );
 }

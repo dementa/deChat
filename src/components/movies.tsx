@@ -1,8 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, CloseIcon, PlayFilledIcon, PlusIcon, SearchIcon, SparkleIcon, TrashIcon } from "./icons";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CloseIcon, PlayFilledIcon, PlusIcon, SparkleIcon, TrashIcon } from "./icons";
+import { VideoPlayer } from "./video-player";
+import { ArrowLeft as LArrowLeft, Check as LCheck, CircleCheck as LCircleCheck, Clapperboard as LClapperboard, Film as LFilm, House as LHome, Info as LInfo, Play as LPlay, Plus as LPlus, Search as LSearch, Star, Tv as LTv, Users as LUsers } from "lucide-react";
+import { Swiper, SwiperSlide } from "swiper/react";
+import { Autoplay, EffectFade } from "swiper/modules";
+import type { Swiper as SwiperType } from "swiper";
+import "swiper/css";
+import "swiper/css/effect-fade";
+import { addUploads, updateJob, useUploads, videoType } from "./upload-manager";
+import { UploadRow } from "./upload-tray";
 
 /* Shapes from /api/movies (src/server/movies.ts). */
 type Video = {
@@ -29,8 +39,11 @@ type Title = {
   poster: string | null;
   backdrop: string | null;
   posterUrl: string | null;
+  backdropUrl?: string | null;
+  backdropUploaded?: boolean;
   tmdbId: number | null;
   published: boolean;
+  featured?: boolean;
   videos: number;
   seasons: number;
   durationSeconds: number | null;
@@ -76,6 +89,23 @@ export function Movies() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Full | "new" | null>(null);
   const [playing, setPlaying] = useState<{ movie: Full; video: Video } | null>(null);
+  const [featured, setFeatured] = useState<Title[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [myList, setMyList] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("dechat:mylist") ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const toggleList = (id: string) =>
+    setMyList((l) => {
+      const next = l.includes(id) ? l.filter((x) => x !== id) : [id, ...l].slice(0, 100);
+      try {
+        localStorage.setItem("dechat:mylist", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
 
   const key = `${kind}|${search}|${page}|${reload}`;
   const loading = done !== key && failed?.key !== key;
@@ -94,7 +124,7 @@ export function Movies() {
 
   useEffect(() => {
     let live = true;
-    api<{ items: Title[]; pagination: Pagination; admin: boolean; tmdb: boolean; ai: boolean; continue?: Resume[] }>(
+    api<{ items: Title[]; pagination: Pagination; admin: boolean; tmdb: boolean; ai: boolean; continue?: Resume[]; featured?: Title[] }>(
       `/api/movies?type=${kind}&page=${page}&search=${encodeURIComponent(search)}`,
     ).then(
       (body) => {
@@ -104,6 +134,7 @@ export function Movies() {
           return next.filter((t, i) => next.findIndex((x) => x.id === t.id) === i);
         });
         if (body.continue) setResume(body.continue);
+        if (body.featured) setFeatured(body.featured);
         setPagination(body.pagination);
         setAdmin(body.admin);
         setTmdb(body.tmdb);
@@ -128,128 +159,176 @@ export function Movies() {
     } catch {}
   };
 
+  const setKindTo = (k: Kind) => k !== kind && (setKind(k), setPage(1), setItems([]), setPagination(null));
+  const listed = useMemo(() => {
+    const all = [...featured, ...items];
+    return myList.map((id) => all.find((t) => t.id === id)).filter((t): t is Title => !!t);
+  }, [myList, featured, items]);
+  const rail = (active: boolean) =>
+    `grid h-11 w-11 place-items-center rounded-xl transition ${active ? "bg-white/15 text-white" : "text-white/55 hover:bg-white/10 hover:text-white"}`;
+
   return (
-    <div className="fixed inset-0 overflow-y-auto overscroll-contain bg-black text-white [-webkit-overflow-scrolling:touch]">
-      <header className="sticky top-0 z-10 border-b border-white/10 bg-black/80 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center gap-3">
-          <Link href="/" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10" aria-label="Back to chats">
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <h1 className="min-w-0 flex-1 text-[20px] font-semibold leading-tight tracking-[-0.02em]">Movies</h1>
-          {admin && (
-            <button
-              type="button"
-              onClick={() => setEditing("new")}
-              className="flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-semibold text-black"
-            >
-              <PlusIcon className="h-4 w-4" /> Add
-            </button>
+    <div className="keep-dark fixed inset-0 overflow-y-auto overscroll-contain bg-[#0f171e] text-white [-webkit-overflow-scrolling:touch]">
+      {/* Side rail (tablet/desktop) */}
+      <nav className="fixed inset-y-0 left-0 z-30 hidden w-[68px] flex-col items-center gap-3 border-r border-white/[0.06] bg-[#0f171e]/90 pt-5 backdrop-blur md:flex">
+        <Link href="/" aria-label="Back to chats" className={rail(false)}>
+          <LArrowLeft className="h-5 w-5" />
+        </Link>
+        <span className="my-2 h-px w-8 bg-white/10" />
+        <button type="button" aria-label="Search" onClick={() => setSearching((v) => !v)} className={rail(searching)}>
+          <LSearch className="h-5 w-5" />
+        </button>
+        <button type="button" aria-label="Home" onClick={() => setKindTo("all")} className={rail(kind === "all" && !searching)}>
+          <LHome className="h-5 w-5" />
+        </button>
+        <button type="button" aria-label="Movies" onClick={() => setKindTo("movies")} className={rail(kind === "movies")}>
+          <LFilm className="h-5 w-5" />
+        </button>
+        <button type="button" aria-label="Series" onClick={() => setKindTo("series")} className={rail(kind === "series")}>
+          <LTv className="h-5 w-5" />
+        </button>
+        {admin && (
+          <button type="button" aria-label="Add a title" onClick={() => setEditing("new")} className={`${rail(false)} mt-auto mb-6`}>
+            <LPlus className="h-5 w-5" />
+          </button>
+        )}
+      </nav>
+
+      {/* Top bar (phone) */}
+      <div className="absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-4 pt-[max(12px,env(safe-area-inset-top))] md:hidden">
+        <Link href="/" className="grid h-10 w-10 place-items-center rounded-full bg-black/35 backdrop-blur" aria-label="Back to chats">
+          <LArrowLeft className="h-5 w-5" />
+        </Link>
+        <span className="flex-1" />
+        <button type="button" aria-label="Search" onClick={() => setSearching((v) => !v)} className="grid h-10 w-10 place-items-center rounded-full bg-black/35 backdrop-blur">
+          <LSearch className="h-5 w-5" />
+        </button>
+        {admin && (
+          <button type="button" aria-label="Add a title" onClick={() => setEditing("new")} className="grid h-10 w-10 place-items-center rounded-full bg-black/35 backdrop-blur">
+            <LPlus className="h-5 w-5" />
+          </button>
+        )}
+      </div>
+
+      <main className="md:pl-[68px]">
+        {!searching && kind === "all" && featured.length > 0 && (
+          <Hero
+            titles={featured}
+            resume={resume}
+            myList={myList}
+            onToggleList={toggleList}
+            onPlay={(id, videoId) => void play(id, videoId)}
+            onInfo={setOpenId}
+          />
+        )}
+
+        <div className={`relative z-10 px-4 pb-[max(28px,env(safe-area-inset-bottom))] md:px-12 ${!searching && kind === "all" && featured.length ? "-mt-6" : "pt-[max(64px,env(safe-area-inset-top))] md:pt-8"}`}>
+          {/* Search */}
+          {searching && (
+            <label className="mx-auto mb-5 flex max-w-xl items-center gap-2 rounded-full bg-white/10 px-4 ring-1 ring-white/10">
+              <LSearch className="h-4 w-4 text-white/50" />
+              <input
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search titles or VJs"
+                className="h-11 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-white/40"
+                enterKeyHint="search"
+              />
+              {query && (
+                <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-white/50">
+                  <CloseIcon className="h-4 w-4" />
+                </button>
+              )}
+            </label>
           )}
-        </div>
-        <div className="mx-auto mt-3 flex max-w-6xl flex-col gap-2 sm:flex-row">
-          <div className="flex rounded-full bg-white/10 p-1 text-[13.5px] font-medium">
+
+          {/* Chips */}
+          <div className="mb-6 flex justify-center gap-2">
             {(["all", "movies", "series"] as const).map((k) => (
               <button
                 key={k}
                 type="button"
-                onClick={() => k !== kind && (setKind(k), setPage(1), setItems([]), setPagination(null))}
-                className={`flex-1 rounded-full px-4 py-1.5 capitalize sm:flex-none ${kind === k ? "bg-white text-black" : "text-white/70"}`}
+                onClick={() => setKindTo(k)}
+                className={`h-9 rounded-lg px-4 text-[14px] font-medium transition ${kind === k ? "bg-white/20 text-white" : "text-white/70 hover:bg-white/10"}`}
               >
-                {k}
+                {k === "all" ? "All" : k === "movies" ? "Movies" : "Series"}
               </button>
             ))}
           </div>
-          <label className="flex flex-1 items-center gap-2 rounded-full bg-white/10 px-4">
-            <SearchIcon className="h-4 w-4 text-white/50" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search titles or VJs"
-              className="h-10 min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-white/40"
-              enterKeyHint="search"
-            />
-            {query && (
-              <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="text-white/50">
-                <CloseIcon className="h-4 w-4" />
-              </button>
-            )}
-          </label>
-        </div>
-      </header>
 
-      <main className="mx-auto max-w-6xl px-4 pb-[max(24px,env(safe-area-inset-bottom))] pt-4">
-        {showResume && (
-          <section className="mb-6">
-            <h2 className="mb-2 text-[15px] font-semibold">Continue watching</h2>
-            <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none]">
+          {showResume && (
+            <Row title="Continue watching">
               {resume.map((r) => (
-                <button key={r.movieId} type="button" onClick={() => play(r.movieId, r.video.id)} className="w-[220px] shrink-0 text-left">
-                  <span className="relative block aspect-video overflow-hidden rounded-xl bg-white/10">
+                <button key={r.movieId} type="button" onClick={() => play(r.movieId, r.video.id)} className="group w-[250px] shrink-0 text-left sm:w-[290px]">
+                  <span className="relative block aspect-video overflow-hidden rounded-lg bg-white/10 ring-1 ring-white/10 transition group-hover:ring-white/40">
                     {r.backdrop && (
                       // eslint-disable-next-line @next/next/no-img-element -- poster links / our own poster route
-                      <img src={r.backdrop} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      <img src={r.backdrop} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
                     )}
-                    <span className="absolute inset-0 grid place-items-center bg-black/25">
-                      <PlayFilledIcon className="h-8 w-8 drop-shadow" />
+                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 pb-2.5 pt-8">
+                      <span className="block truncate text-[14px] font-semibold">{r.title}</span>
+                      <span className="block truncate text-[11.5px] text-white/65">
+                        {[epLabel(r.video), r.duration ? `${runtime(r.duration - (r.video.position ?? 0))} left` : ""].filter(Boolean).join(" · ")}
+                      </span>
                     </span>
-                    <span className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
-                      <span
-                        className="block h-full bg-[var(--accent)]"
-                        style={{ width: `${Math.min(100, ((r.video.position ?? 0) / (r.duration || 1)) * 100)}%` }}
-                      />
+                    <span className="absolute inset-x-0 bottom-0 h-1 bg-white/20">
+                      <span className="block h-full bg-[#1a98ff]" style={{ width: `${Math.min(100, ((r.video.position ?? 0) / (r.duration || 1)) * 100)}%` }} />
                     </span>
-                  </span>
-                  <span className="mt-1.5 block truncate text-[13px] font-medium">{r.title}</span>
-                  <span className="block truncate text-[11.5px] text-white/50">
-                    {[epLabel(r.video), r.duration ? `${runtime(r.duration - (r.video.position ?? 0))} left` : ""].filter(Boolean).join(" · ")}
                   </span>
                 </button>
               ))}
+            </Row>
+          )}
+
+          {!search && kind === "all" && listed.length > 0 && (
+            <Row title="My list">
+              {listed.map((t) => (
+                <Landscape key={t.id} title={t} onClick={() => setOpenId(t.id)} />
+              ))}
+            </Row>
+          )}
+
+          <h2 className="mb-3 mt-2 text-[17px] font-semibold">
+            {search ? `Results for “${search}”` : kind === "movies" ? "Movies" : kind === "series" ? "Series" : "Browse everything"}
+            {pagination && <span className="ml-2 text-[13px] font-normal text-white/45">{pagination.total}</span>}
+          </h2>
+          <div className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
+            {items.map((t) => (
+              <button key={t.id} type="button" onClick={() => setOpenId(t.id)} className="min-w-0 text-left">
+                <Poster title={t} />
+                <span className="mt-1.5 block truncate text-[13px] font-medium">{t.title}</span>
+                <span className="block truncate text-[11.5px] text-white/50">{[t.year, t.genre].filter(Boolean).join(" · ")}</span>
+              </button>
+            ))}
+          </div>
+
+          {failed?.key === key && (
+            <div className="mt-8 text-center text-[14px] text-white/70">
+              {failed.message}
+              <button type="button" onClick={() => setReload((n) => n + 1)} className="ml-2 underline">
+                Try again
+              </button>
             </div>
-          </section>
-        )}
-
-        {pagination && (
-          <p className="mb-3 text-[12.5px] text-white/50">
-            {pagination.total} title{pagination.total === 1 ? "" : "s"}
-            {search ? ` for “${search}”` : ""}
-          </p>
-        )}
-        <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-          {items.map((t) => (
-            <button key={t.id} type="button" onClick={() => setOpenId(t.id)} className="min-w-0 text-left">
-              <Poster title={t} />
-              <span className="mt-1.5 block truncate text-[13px] font-medium">{t.title}</span>
-              <span className="block truncate text-[11.5px] text-white/50">{[t.year, t.genre].filter(Boolean).join(" · ")}</span>
-            </button>
-          ))}
+          )}
+          {!loading && failed?.key !== key && items.length === 0 && (
+            <p className="mt-10 text-center text-white/50">
+              {search ? "Nothing found." : admin ? "The library is empty. Tap + to put up the first title." : "No titles yet."}
+            </p>
+          )}
+          {(loading || more) && failed?.key !== key && (
+            <div className="mt-6 flex justify-center">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setPage((p) => p + 1)}
+                className="rounded-full bg-white/10 px-5 py-2.5 text-[14px] font-medium disabled:opacity-60"
+              >
+                {loading ? "Loading…" : "Load more"}
+              </button>
+            </div>
+          )}
         </div>
-
-        {failed?.key === key && (
-          <div className="mt-8 text-center text-[14px] text-white/70">
-            {failed.message}
-            <button type="button" onClick={() => setReload((n) => n + 1)} className="ml-2 underline">
-              Try again
-            </button>
-          </div>
-        )}
-        {!loading && failed?.key !== key && items.length === 0 && (
-          <p className="mt-10 text-center text-white/50">
-            {search ? "Nothing found." : admin ? "The library is empty. Tap Add to put up the first title." : "No titles yet."}
-          </p>
-        )}
-        {(loading || more) && failed?.key !== key && (
-          <div className="mt-6 flex justify-center">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => setPage((p) => p + 1)}
-              className="rounded-full bg-white/10 px-5 py-2.5 text-[14px] font-medium disabled:opacity-60"
-            >
-              {loading ? "Loading…" : "Load more"}
-            </button>
-          </div>
-        )}
       </main>
 
       {openId && !playing && !editing && (
@@ -295,6 +374,232 @@ export function Movies() {
   );
 }
 
+/** A row that scrolls sideways. */
+function Row({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-7">
+      <h2 className="mb-2.5 text-[17px] font-semibold">{title}</h2>
+      <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:-mx-12 md:px-12">{children}</div>
+    </section>
+  );
+}
+
+function Landscape({ title: t, onClick }: { title: Title; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="group w-[250px] shrink-0 text-left sm:w-[290px]">
+      <span className="relative block aspect-video overflow-hidden rounded-lg bg-white/10 ring-1 ring-white/10 transition group-hover:ring-white/40">
+        {(t.backdrop ?? t.poster) && (
+          // eslint-disable-next-line @next/next/no-img-element -- poster links / our own poster route
+          <img src={(t.backdrop ?? t.poster)!} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+        )}
+        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-3 pb-2.5 pt-8">
+          <span className="block truncate text-[14px] font-semibold">{t.title}</span>
+          <span className="block truncate text-[11.5px] text-white/65">{[t.year, t.genre].filter(Boolean).join(" · ")}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/**
+ * The big picture: featured classics, sliding on their own (Swiper, cross-fading every 7 s,
+ * paused while the pointer is over it). Phones show the portrait poster full-bleed;
+ * wider screens the landscape picture on the right, fading into the page on the left.
+ */
+function Hero({
+  titles,
+  resume,
+  myList,
+  onToggleList,
+  onPlay,
+  onInfo,
+}: {
+  titles: Title[];
+  resume: Resume[];
+  myList: string[];
+  onToggleList: (id: string) => void;
+  onPlay: (id: string, videoId?: string) => void;
+  onInfo: (id: string) => void;
+}) {
+  const [active, setActive] = useState(0);
+  const [trailer, setTrailer] = useState<string | null>(null); // YouTube id playing over everything
+  const swiper = useRef<SwiperType | null>(null);
+  const many = titles.length > 1;
+  const showTrailer = (id: string | null) => {
+    setTrailer(id);
+    if (id) swiper.current?.autoplay?.stop();
+    else if (many) swiper.current?.autoplay?.start();
+  };
+
+  return (
+    <section className="relative h-[min(82vh,660px)] min-h-[480px] overflow-hidden">
+      <Swiper
+        modules={[Autoplay, EffectFade]}
+        effect="fade"
+        fadeEffect={{ crossFade: true }}
+        speed={1200}
+        loop={many}
+        allowTouchMove={many}
+        autoplay={many ? { delay: 7000, disableOnInteraction: false, pauseOnMouseEnter: true } : false}
+        onSwiper={(s) => (swiper.current = s)}
+        onSlideChange={(s) => setActive(s.realIndex)}
+        className="h-full"
+      >
+        {titles.map((t, n) => (
+          <SwiperSlide key={t.id} className="h-full bg-[#0f171e]">
+            <HeroSlide
+              t={t}
+              label={n === 0 ? "#1 on deChat" : t.featured ? "Featured classic" : "Top rated"}
+              r={resume.find((x) => x.movieId === t.id)}
+              inList={myList.includes(t.id)}
+              onToggleList={onToggleList}
+              onPlay={onPlay}
+              onInfo={onInfo}
+              onTrailer={showTrailer}
+            />
+          </SwiperSlide>
+        ))}
+      </Swiper>
+
+      {many && (
+        <div className="absolute bottom-6 left-6 z-10 flex gap-1.5 md:bottom-10 md:left-12">
+          {titles.map((x, n) => (
+            <button
+              key={x.id}
+              type="button"
+              aria-label={`Show ${x.title}`}
+              onClick={() => swiper.current?.slideToLoop(n)}
+              className={`h-1.5 rounded-full transition-all duration-500 ${n === active ? "w-6 bg-white" : "w-1.5 bg-white/35"}`}
+            />
+          ))}
+        </div>
+      )}
+
+      {trailer && (
+        <div className="fixed inset-0 z-40 grid place-items-center bg-black/90 p-4 backdrop-blur-sm animate-[fade-in_250ms_ease-out]" onClick={() => showTrailer(null)}>
+          <button type="button" onClick={() => showTrailer(null)} aria-label="Close trailer" className="absolute right-4 top-[max(16px,env(safe-area-inset-top))] grid h-10 w-10 place-items-center rounded-full bg-white/15">
+            <CloseIcon className="h-5 w-5" />
+          </button>
+          <div className="aspect-video w-full max-w-5xl overflow-hidden rounded-xl bg-black shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${trailer}?autoplay=1&playsinline=1&rel=0`}
+              title="Trailer"
+              className="h-full w-full"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function HeroSlide({
+  t,
+  label,
+  r,
+  inList,
+  onToggleList,
+  onPlay,
+  onInfo,
+  onTrailer,
+}: {
+  t: Title;
+  label: string;
+  r: Resume | undefined;
+  inList: boolean;
+  onToggleList: (id: string) => void;
+  onPlay: (id: string, videoId?: string) => void;
+  onInfo: (id: string) => void;
+  onTrailer: (youtubeId: string) => void;
+}) {
+  const wide = t.backdrop ?? t.poster;
+  const yt = youtubeId(t.trailerUrl);
+  const ready = t.videos > 0;
+  const tall = t.poster ?? t.backdrop;
+  const progress = r ? Math.min(100, ((r.video.position ?? 0) / (r.duration || 1)) * 100) : 0;
+  return (
+    <div className="relative h-full">
+      {wide && (
+        <picture>
+          {tall && <source media="(max-width: 767px)" srcSet={tall} />}
+          {/* eslint-disable-next-line @next/next/no-img-element -- poster links / our own picture routes */}
+          <img
+            src={wide}
+            alt=""
+            className="absolute inset-y-0 right-0 h-full w-full scale-100 object-cover transition-transform duration-[8000ms] ease-out md:w-[78%] md:[mask-image:linear-gradient(to_right,transparent,black_45%)] [.swiper-slide-active_&]:scale-[1.06]"
+          />
+        </picture>
+      )}
+      <div className="absolute inset-0 hidden bg-gradient-to-r from-[#0f171e] via-[#0f171e]/60 via-30% to-transparent to-70% md:block" />
+      <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-[#0f171e] via-[#0f171e]/70 to-transparent md:h-2/5 md:via-transparent" />
+      <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/40 to-transparent md:hidden" />
+
+      <div className="relative flex h-full max-w-[560px] flex-col justify-end px-6 pb-14 md:justify-center md:px-12 md:pb-10">
+        <p className="text-[14px] font-semibold text-[#3fb6ff]">{label}</p>
+        <p className="mt-1.5 text-[11.5px] font-semibold uppercase tracking-[0.28em] text-white/80">{t.featured ? "deChat classic" : t.kind === "series" ? "Series" : "Movie"}</p>
+        <h2 className="mt-2 text-[clamp(30px,5.2vw,58px)] font-black uppercase leading-[0.98] tracking-[0.06em] drop-shadow-lg">{t.title}</h2>
+        {t.description && <p className="mt-4 line-clamp-2 max-w-[480px] text-[15px] leading-relaxed text-white/80">{t.description}</p>}
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-[13.5px] font-medium">
+          <LCircleCheck className="h-[18px] w-[18px] fill-[#1a98ff] text-[#0f171e]" aria-hidden />
+          <span>Free on deChat</span>
+          {t.year && <span className="rounded bg-white/15 px-1.5 py-0.5 text-[12px]">{t.year}</span>}
+          {t.rating != null && <span className="inline-flex items-center gap-1 rounded bg-white/15 px-1.5 py-0.5 text-[12px]"><Star className="h-3 w-3" fill="currentColor" /> {t.rating}</span>}
+          {t.durationSeconds ? <span className="rounded bg-white/15 px-1.5 py-0.5 text-[12px]">{runtime(t.durationSeconds)}</span> : null}
+          {t.vj && <span className="rounded bg-white/15 px-1.5 py-0.5 text-[12px]">VJ {t.vj}</span>}
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          {ready ? (
+            <button
+              type="button"
+              onClick={() => onPlay(t.id, r?.video.id)}
+              className="relative flex h-12 items-center gap-2.5 overflow-hidden rounded-full bg-white pl-5 pr-6 text-[15.5px] font-semibold text-black shadow-xl transition hover:bg-white/90 active:scale-[0.97]"
+            >
+              <LPlay className="h-5 w-5 fill-black" />
+              {r ? `Resume${epLabel(r.video) ? ` ${epLabel(r.video).replace(" · ", " ")}` : ""}` : "Watch now"}
+              {r && (
+                <span className="absolute inset-x-5 bottom-1.5 h-[3px] overflow-hidden rounded-full bg-black/15">
+                  <span className="block h-full bg-[#1a98ff]" style={{ width: `${progress}%` }} />
+                </span>
+              )}
+            </button>
+          ) : (
+            <span className="flex h-12 items-center rounded-full bg-white/15 px-5 text-[15px] font-semibold text-white/75">Coming soon</span>
+          )}
+          {yt && (
+            <button
+              type="button"
+              onClick={() => onTrailer(yt)}
+              className="flex h-12 items-center gap-2 rounded-full bg-white/15 pl-4 pr-5 text-[15px] font-semibold backdrop-blur transition hover:bg-white/25 active:scale-[0.97]"
+            >
+              <LClapperboard className="h-[18px] w-[18px]" />
+              Trailer
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onToggleList(t.id)}
+            aria-label={inList ? "Remove from My list" : "Add to My list"}
+            className="grid h-12 w-12 place-items-center rounded-full bg-white/15 backdrop-blur transition hover:bg-white/25"
+          >
+            {inList ? <LCheck className="h-5 w-5" /> : <LPlus className="h-5 w-5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => onInfo(t.id)}
+            aria-label="Details"
+            className="grid h-12 w-12 place-items-center rounded-full bg-white/15 backdrop-blur transition hover:bg-white/25"
+          >
+            <LInfo className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Poster({ title: t }: { title: Title }) {
   return (
     <span className="relative block aspect-[2/3] overflow-hidden rounded-xl bg-white/10">
@@ -317,10 +622,17 @@ function Poster({ title: t }: { title: Title }) {
   );
 }
 
-/** Next thing to play: where you stopped, else the first episode (or the movie). */
+/**
+ * Next thing to play: the furthest episode you've watched — resume it if unfinished,
+ * else the one after it. Nothing watched (or all done): the first episode (or the movie).
+ */
 function firstToPlay(m: Full) {
-  const started = m.episodes.filter((v) => v.position && (!v.duration || v.position < v.duration - 120));
-  return started[started.length - 1] ?? m.episodes[0];
+  const done = (v: Video) => !!v.position && !!v.duration && v.position >= v.duration - 120;
+  let i = -1;
+  m.episodes.forEach((v, k) => v.position && (i = k));
+  if (i < 0) return m.episodes[0];
+  if (!done(m.episodes[i])) return m.episodes[i];
+  return m.episodes[i + 1] ?? m.episodes[0];
 }
 
 function Details({
@@ -342,6 +654,8 @@ function Details({
   const [failed, setFailed] = useState<string | null>(null);
   const [trailer, setTrailer] = useState(false);
   const [season, setSeason] = useState<number | null>(null);
+  /** Watching together: pick a chat, then a Duet starts there with this video. */
+  const [together, setTogether] = useState(false);
   const load = useCallback(
     () =>
       api<{ movie: Full }>(`/api/movies/${id}`).then(
@@ -369,7 +683,7 @@ function Details({
     t.year,
     t.genre,
     t.kind === "series" ? `${t.seasons || 1} season${t.seasons > 1 ? "s" : ""} · ${t.episodes.length} episodes` : runtime(t.durationSeconds),
-    t.rating ? `★ ${t.rating}` : null,
+    t.rating ? `${t.rating}/10` : null,
   ].filter(Boolean);
   const yt = youtubeId(t.trailerUrl);
 
@@ -390,7 +704,7 @@ function Details({
               // eslint-disable-next-line @next/next/no-img-element -- poster links / our own poster route
               <img src={t.backdrop} alt="" className="h-full w-full object-cover" />
             )}
-            <span className="absolute inset-0 bg-gradient-to-t from-[#141414] via-transparent to-transparent" />
+            <span className="absolute inset-0 bg-gradient-to-t from-ui-field via-transparent to-transparent" />
           </>
         )}
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-black/55">
@@ -420,6 +734,17 @@ function Details({
             </button>
           )}
         </div>
+        {next && (
+          <button
+            type="button"
+            onClick={() => setTogether(true)}
+            className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-[#1a98ff] py-3 text-[15px] font-semibold text-white transition active:scale-[0.98]"
+          >
+            <LUsers className="h-[18px] w-[18px]" />
+            Watch together{t.kind === "series" ? ` · ${epLabel(next).replace(" · ", " ")}` : ""}
+          </button>
+        )}
+        {together && next && <WatchTogether videoId={next.id} title={t.title} onClose={() => setTogether(false)} />}
         {t.description && <p className="mt-4 text-[14px] leading-relaxed text-white/75">{t.description}</p>}
 
         {t.kind === "series" && t.episodes.length > 0 && (
@@ -520,24 +845,6 @@ function DeleteVideo({ movieId, video, onDone }: { movieId: string; video: Video
   );
 }
 
-/** Read length and size from a video file without playing it. */
-function probe(file: File): Promise<{ duration?: number; width?: number; height?: number }> {
-  return new Promise((resolve) => {
-    const v = document.createElement("video");
-    const url = URL.createObjectURL(file);
-    const finish = (r: { duration?: number; width?: number; height?: number }) => {
-      URL.revokeObjectURL(url);
-      resolve(r);
-    };
-    v.preload = "metadata";
-    v.onloadedmetadata = () =>
-      finish({ duration: Number.isFinite(v.duration) ? v.duration : undefined, width: v.videoWidth || undefined, height: v.videoHeight || undefined });
-    v.onerror = () => finish({});
-    setTimeout(() => finish({}), 8000);
-    v.src = url;
-  });
-}
-
 /** "Show.S02E05.mp4" / "2x05" / "Episode 5" → season/episode. */
 function guessEpisode(name: string): { season?: number; episode?: number } {
   const se = /s(\d{1,2})[ ._-]?e(\d{1,3})/i.exec(name) ?? /\b(\d{1,2})x(\d{1,3})\b/i.exec(name);
@@ -546,70 +853,63 @@ function guessEpisode(name: string): { season?: number; episode?: number } {
   return ep ? { episode: Number(ep[1]) } : {};
 }
 
-type Job = { file: File; season: number; episode: number; progress: number; error?: string; done?: boolean };
+type Unfinished = { id: string; name: string; size: number; received: number; season: number; episode: number; status: string };
 
+/**
+ * Picks videos and hands them to the background uploader (upload-manager.ts), which keeps
+ * going while the manager uses the rest of the app. Shows this title's uploads, and ones
+ * left unfinished earlier (pick the same file again to carry on from where it stopped).
+ */
 function Uploader({ movie, onUploaded }: { movie: Full; onUploaded: () => void }) {
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const busy = useRef(false);
+  const all = useUploads((s) => s.jobs);
+  const jobs = useMemo(() => all.filter((j) => j.movieId === movie.id), [all, movie.id]);
+  const finished = useUploads((s) => s.finished[movie.id]);
+  const [unfinished, setUnfinished] = useState<Unfinished[]>([]);
+  const [refused, setRefused] = useState<string[]>([]);
   const series = movie.kind === "series";
   const lastSeason = movie.episodes.at(-1)?.season || 1;
   const lastEpisode = movie.episodes.filter((v) => v.season === lastSeason).at(-1)?.episode || 0;
 
+  // A video just finished: show it in the episode list.
+  useEffect(() => {
+    if (finished) onUploaded();
+  }, [finished, onUploaded]);
+
+  // Uploads left unfinished earlier (app closed, phone died, …).
+  useEffect(() => {
+    let live = true;
+    api<{ uploads: Unfinished[] }>(`/api/movies/${movie.id}/uploads`).then(
+      (b) => live && setUnfinished(b.uploads.filter((u) => u.status === "uploading" && u.received > 0)),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [movie.id, finished]);
+
   const pick = (files: FileList | null) => {
     if (!files?.length) return;
-    let ep = lastEpisode;
-    const added = [...files]
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-      .map((file) => {
-        const g = guessEpisode(file.name);
-        ep = g.episode ?? ep + 1;
-        return { file, season: g.season ?? lastSeason, episode: ep, progress: 0 };
-      });
-    setJobs((j) => [...j.filter((x) => !x.done), ...added]);
+    const ok = [...files].filter((f) => videoType(f));
+    setRefused([...files].filter((f) => !videoType(f)).map((f) => f.name));
+    let ep = Math.max(lastEpisode, ...jobs.filter((j) => j.season === lastSeason).map((j) => j.episode));
+    addUploads(
+      ok
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+        .map((file) => {
+          const g = guessEpisode(file.name);
+          ep = g.episode ?? ep + 1;
+          return {
+            movieId: movie.id,
+            movieTitle: movie.title,
+            file,
+            season: series ? (g.season ?? lastSeason) : 0,
+            episode: series ? ep : 0,
+          };
+        }),
+    );
   };
 
-  // Upload one at a time, in order.
-  useEffect(() => {
-    if (busy.current) return;
-    const i = jobs.findIndex((j) => !j.done && !j.error && j.progress === 0);
-    if (i < 0) return;
-    busy.current = true;
-    const job = jobs[i];
-    const update = (patch: Partial<Job>) => setJobs((all) => all.map((j) => (j === job || j.file === job.file ? { ...j, ...patch } : j)));
-    update({ progress: 0.001 });
-    (async () => {
-      const meta = await probe(job.file);
-      await new Promise<void>((resolve) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", `/api/movies/${movie.id}/videos`);
-        xhr.setRequestHeader("Content-Type", job.file.type || "video/mp4");
-        xhr.setRequestHeader("X-File-Name", encodeURIComponent(job.file.name));
-        xhr.setRequestHeader("X-Season", String(job.season));
-        xhr.setRequestHeader("X-Episode", String(job.episode));
-        if (meta.duration) xhr.setRequestHeader("X-Duration", String(meta.duration));
-        if (meta.width) xhr.setRequestHeader("X-Width", String(meta.width));
-        if (meta.height) xhr.setRequestHeader("X-Height", String(meta.height));
-        xhr.upload.onprogress = (e) => e.lengthComputable && update({ progress: Math.max(0.001, e.loaded / e.total) });
-        xhr.onload = () => {
-          if (xhr.status < 300) {
-            update({ done: true, progress: 1 });
-            onUploaded();
-          } else {
-            let msg = `Failed (${xhr.status})`;
-            try {
-              msg = JSON.parse(xhr.responseText).error ?? msg;
-            } catch {}
-            update({ error: msg });
-          }
-          resolve();
-        };
-        xhr.onerror = () => (update({ error: "Connection lost" }), resolve());
-        xhr.send(job.file);
-      });
-      busy.current = false;
-      setJobs((j) => [...j]); // look for the next one
-    })();
-  }, [jobs, movie.id, onUploaded]);
+  const waitingOn = unfinished.filter((u) => !jobs.some((j) => j.file.name === u.name && j.file.size === u.size));
 
   return (
     <div>
@@ -619,61 +919,65 @@ function Uploader({ movie, onUploaded }: { movie: Full; onUploaded: () => void }
         <input
           type="file"
           accept="video/mp4,video/webm,video/quicktime,video/x-matroska,.mp4,.m4v,.mov,.webm,.mkv"
-          multiple={series}
+          multiple
           className="hidden"
           onChange={(e) => (pick(e.target.files), (e.target.value = ""))}
         />
       </label>
-      <p className="mt-1.5 text-center text-[11.5px] text-white/40">MP4 (H.264/AAC) plays everywhere · up to 8 GB each · keep this page open</p>
+      <p className="mt-1.5 text-center text-[11.5px] text-white/40">
+        MP4 plays everywhere · up to 8 GB each · uploads keep going while you use the rest of deChat
+      </p>
+      {refused.length > 0 && (
+        <p className="mt-2 rounded-xl bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
+          Can&apos;t upload {refused.join(", ")}: that format doesn&apos;t play in browsers. Convert it to MP4 first.
+        </p>
+      )}
+      {waitingOn.map((u) => (
+        <p key={u.id} className="mt-2 rounded-xl bg-amber-400/10 px-3 py-2 text-[12.5px] text-amber-200">
+          {u.season ? `S${u.season}E${u.episode} · ` : ""}
+          <b>{u.name}</b> stopped at {Math.floor((u.received / u.size) * 100)}%. Pick the same file again to continue from there.
+        </p>
+      ))}
       {jobs.length > 0 && (
-        <ul className="mt-3 space-y-2">
-          {jobs.map((j) => (
-            <li key={j.file.name + j.file.size} className="text-[12.5px]">
-              <div className="flex items-center gap-2">
-                {series && !j.done && j.progress === 0 ? (
-                  <span className="flex shrink-0 items-center gap-1 text-white/60">
-                    S
-                    <input
-                      type="number"
-                      min={1}
-                      value={j.season}
-                      onChange={(e) => setJobs((all) => all.map((x) => (x === j ? { ...x, season: Number(e.target.value) || 1 } : x)))}
-                      className="w-10 rounded bg-white/10 px-1 text-white"
-                    />
-                    E
-                    <input
-                      type="number"
-                      min={1}
-                      value={j.episode}
-                      onChange={(e) => setJobs((all) => all.map((x) => (x === j ? { ...x, episode: Number(e.target.value) || 1 } : x)))}
-                      className="w-12 rounded bg-white/10 px-1 text-white"
-                    />
-                  </span>
-                ) : (
-                  series && <span className="shrink-0 text-white/60">{`S${j.season}E${j.episode}`}</span>
-                )}
-                <span className="min-w-0 flex-1 truncate text-white/80">{j.file.name}</span>
-                <span className={`shrink-0 ${j.error ? "text-red-400" : "text-white/50"}`}>
-                  {j.error ?? (j.done ? "✓" : j.progress >= 1 ? "Processing…" : j.progress > 0 ? `${Math.floor(j.progress * 100)}%` : gb(j.file.size))}
+        <div className="mt-2 divide-y divide-white/10">
+          {jobs.map((j) =>
+            series && j.status === "waiting" ? (
+              <div key={j.key} className="flex items-center gap-2 py-2 text-[12.5px]">
+                <span className="flex shrink-0 items-center gap-1 text-white/60">
+                  S
+                  <input
+                    type="number"
+                    min={1}
+                    value={j.season}
+                    onChange={(e) => updateJob(j.key, { season: Number(e.target.value) || 1 })}
+                    className="w-10 rounded bg-white/10 px-1 text-white"
+                  />
+                  E
+                  <input
+                    type="number"
+                    min={1}
+                    value={j.episode}
+                    onChange={(e) => updateJob(j.key, { episode: Number(e.target.value) || 1 })}
+                    className="w-12 rounded bg-white/10 px-1 text-white"
+                  />
                 </span>
+                <span className="min-w-0 flex-1 truncate text-white/80">{j.file.name}</span>
+                <span className="text-white/50">Waiting</span>
               </div>
-              {!j.done && !j.error && j.progress > 0 && (
-                <div className="mt-1 h-1 overflow-hidden rounded bg-white/10">
-                  <div className="h-full bg-[var(--accent)] transition-[width]" style={{ width: `${j.progress * 100}%` }} />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+            ) : (
+              <UploadRow key={j.key} job={j} />
+            ),
+          )}
+        </div>
       )}
     </div>
   );
 }
 
-/** Make a JPEG poster at most 600px wide from any image the browser can open. */
-async function toJpeg(file: File): Promise<Blob> {
+/** Make a JPEG at most `maxWidth` px wide from any image the browser can open. */
+async function toJpeg(file: File, maxWidth: number): Promise<Blob> {
   const img = await createImageBitmap(file);
-  const scale = Math.min(1, 600 / img.width);
+  const scale = Math.min(1, maxWidth / img.width);
   const c = document.createElement("canvas");
   c.width = Math.round(img.width * scale);
   c.height = Math.round(img.height * scale);
@@ -694,7 +998,55 @@ type Form = {
   backdropUrl: string;
   tmdbId: number | null;
   published: boolean;
+  featured: boolean;
 };
+
+/** One picture slot in the editor: a preview in the right shape, a link, or an upload. */
+function PicturePicker({
+  label,
+  hint,
+  shape,
+  file,
+  link,
+  current,
+  onFile,
+  onLink,
+}: {
+  label: string;
+  hint: string;
+  shape: string;
+  file: File | null;
+  link: string;
+  current: string | null | undefined;
+  onFile: (f: File | null) => void;
+  onLink: (v: string) => void;
+}) {
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
+  const src = preview || link || current || "";
+  return (
+    <div className="min-w-0">
+      <p className="text-[13.5px] font-semibold">{label}</p>
+      <p className="mb-1.5 truncate text-[11.5px] text-white/50">{hint}</p>
+      <label className={`relative block cursor-pointer overflow-hidden rounded-xl bg-white/10 ring-1 ring-white/10 ${shape}`}>
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element -- preview
+          <img src={src} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <span className="absolute inset-0 grid place-items-center px-2 text-center text-[12.5px] text-white/55">Tap to upload</span>
+        )}
+        {src && <span className="absolute inset-x-0 bottom-0 bg-black/60 py-1 text-center text-[11.5px]">{file ? "New picture" : "Tap to change"}</span>}
+        <input type="file" accept="image/*" className="hidden" onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
+      </label>
+      <input
+        value={link}
+        onChange={(e) => onLink(e.target.value)}
+        placeholder="…or a link (https://)"
+        className="mt-2 h-9 w-full rounded-lg bg-white/10 px-2.5 text-[13px] outline-none placeholder:text-white/35 focus:bg-white/15"
+      />
+    </div>
+  );
+}
 
 function Editor({
   initial,
@@ -721,11 +1073,13 @@ function Editor({
     description: initial?.description ?? "",
     trailerUrl: initial?.trailerUrl ?? "",
     posterUrl: initial?.posterUrl ?? "",
-    backdropUrl: initial?.backdrop && initial.backdrop !== initial.poster ? initial.backdrop : "",
+    backdropUrl: initial?.backdropUrl ?? "",
     tmdbId: initial?.tmdbId ?? null,
     published: initial?.published ?? false,
+    featured: initial?.featured ?? false,
   }));
   const [posterFile, setPosterFile] = useState<File | null>(null);
+  const [backdropFile, setBackdropFile] = useState<File | null>(null);
   const [lookup, setLookup] = useState("");
   const [hits, setHits] = useState<{ tmdbId: number; kind: "movie" | "series"; title: string; year: number | null; poster: string | null }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -770,7 +1124,7 @@ function Editor({
 
   /** Ask the AI to fill in the details from the title (and anything typed already). */
   const aiFill = async () => {
-    if (!f.title.trim()) return setErr("Type the title first, then tap ✨");
+    if (!f.title.trim()) return setErr("Type the title first, then tap the AI button");
     setWriting(true);
     setErr(null);
     try {
@@ -806,11 +1160,16 @@ function Editor({
       let { movie } = initial
         ? await api<{ movie: Full }>(`/api/movies/${initial.id}`, send("PATCH", body))
         : await api<{ movie: Full }>("/api/movies", send("POST", body));
-      if (posterFile) {
-        const jpeg = await toJpeg(posterFile);
-        await api(`/api/movies/${movie.id}/poster`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: jpeg });
-        ({ movie } = await api<{ movie: Full }>(`/api/movies/${movie.id}`));
+      const uploads: [File | null, "poster" | "backdrop", number][] = [
+        [posterFile, "poster", 800],
+        [backdropFile, "backdrop", 1920],
+      ];
+      for (const [file, which, width] of uploads) {
+        if (!file) continue;
+        const jpeg = await toJpeg(file, width);
+        await api(`/api/movies/${movie.id}/${which}`, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: jpeg });
       }
+      if (posterFile || backdropFile) ({ movie } = await api<{ movie: Full }>(`/api/movies/${movie.id}`));
       onSaved(movie);
     } catch (e) {
       setErr((e as Error).message);
@@ -833,7 +1192,7 @@ function Editor({
           <div className="relative mb-4">
             <input value={lookup} onChange={(e) => setLookup(e.target.value)} placeholder="Find on TMDB to fill in details…" className={input} />
             {hits.length > 0 && lookup.trim().length >= 2 && (
-              <ul className="absolute inset-x-0 top-12 z-10 max-h-72 overflow-y-auto rounded-xl bg-[#222] shadow-xl">
+              <ul className="absolute inset-x-0 top-12 z-10 max-h-72 overflow-y-auto rounded-xl bg-ui-raised shadow-xl">
                 {hits.map((h) => (
                   <li key={`${h.kind}${h.tmdbId}`}>
                     <button type="button" onClick={() => fill(h)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-white/10">
@@ -899,26 +1258,38 @@ function Editor({
             className={`${input} h-auto py-2.5`}
           />
           <input value={f.trailerUrl} onChange={(e) => set({ trailerUrl: e.target.value })} placeholder="YouTube trailer link (optional)" className={input} />
-          <div className="flex items-center gap-3">
-            {(posterFile || f.posterUrl || initial?.poster) && (
-              // eslint-disable-next-line @next/next/no-img-element -- preview
-              <img
-                src={posterFile ? URL.createObjectURL(posterFile) : f.posterUrl || initial?.poster || ""}
-                alt=""
-                className="h-24 w-16 shrink-0 rounded-lg object-cover"
-              />
-            )}
-            <div className="min-w-0 flex-1 space-y-2">
-              <input value={f.posterUrl} onChange={(e) => set({ posterUrl: e.target.value })} placeholder="Poster link (https://…)" className={input} />
-              <label className="block cursor-pointer rounded-xl bg-white/10 px-3 py-2.5 text-center text-[13.5px]">
-                {posterFile ? posterFile.name : "…or upload a poster image"}
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => setPosterFile(e.target.files?.[0] ?? null)} />
-              </label>
-            </div>
+          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+            <PicturePicker
+              label="Portrait"
+              hint="Posters, phone banner"
+              shape="aspect-[2/3]"
+              file={posterFile}
+              link={f.posterUrl}
+              current={initial?.poster}
+              onFile={setPosterFile}
+              onLink={(v) => set({ posterUrl: v })}
+            />
+            <PicturePicker
+              label="Landscape"
+              hint="Wide cards, desktop banner"
+              shape="aspect-video"
+              file={backdropFile}
+              link={f.backdropUrl}
+              current={initial?.backdropUploaded || initial?.backdropUrl ? initial.backdrop : null}
+              onFile={setBackdropFile}
+              onLink={(v) => set({ backdropUrl: v })}
+            />
           </div>
           <label className="flex items-center justify-between rounded-xl bg-white/10 px-3 py-3 text-[14.5px]">
             Published (everyone can see it)
             <input type="checkbox" checked={f.published} onChange={(e) => set({ published: e.target.checked })} className="h-5 w-5 accent-white" />
+          </label>
+          <label className="flex items-center justify-between rounded-xl bg-white/10 px-3 py-3 text-[14.5px]">
+            <span>
+              Featured classic
+              <span className="block text-[12px] text-white/50">Shown big at the top of Movies (add both pictures)</span>
+            </span>
+            <input type="checkbox" checked={f.featured} onChange={(e) => set({ featured: e.target.checked })} className="h-5 w-5 accent-white" />
           </label>
         </div>
 
@@ -949,11 +1320,96 @@ function Editor({
   );
 }
 
+type ChatRow = { id: string; kind?: "dm" | "group"; other: { id: string; name: string; avatar?: number | null } };
+
+/**
+ * Watch a movie with someone: pick a chat, a Duet starts there with this video, and you
+ * land in it. Everyone in the chat gets the usual Duet invite and sees it in sync.
+ */
+function WatchTogether({ videoId, title, onClose }: { videoId: string; title: string; onClose: () => void }) {
+  const [chats, setChats] = useState<ChatRow[] | null>(null);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const router = useRouter();
+  useEffect(() => {
+    api<{ conversations: ChatRow[] }>("/api/conversations").then(
+      (d) => setChats(d.conversations),
+      (e: Error) => setErr(e.message),
+    );
+  }, []);
+  const start = async (c: ChatRow) => {
+    setBusy(c.id);
+    setErr(null);
+    try {
+      await api(`/api/conversations/${c.id}/duet`, send("POST", { action: "start", movie: videoId }));
+      router.push(`/c/${c.id}/duet?join=1`);
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(null);
+    }
+  };
+  const term = q.trim().toLowerCase();
+  const shown = (chats ?? []).filter((c) => !term || c.other.name.toLowerCase().includes(term));
+  return (
+    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label="Watch together"
+        className="flex max-h-[80dvh] w-full max-w-md flex-col overflow-hidden rounded-t-[28px] bg-ui-raised sm:rounded-[28px]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-5">
+          <div className="min-w-0">
+            <h3 className="text-[19px] font-semibold">Watch together</h3>
+            <p className="truncate text-[12.5px] text-white/55">Pick a chat to start {title} in a Duet</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10">
+            <CloseIcon className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="px-5 pb-2">
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search chats"
+            className="h-10 w-full rounded-full bg-white/10 px-4 text-[14px] outline-none placeholder:text-white/40"
+          />
+        </div>
+        {err && <p className="px-5 pb-1 text-[13px] text-red-300">{err}</p>}
+        <ul className="min-h-[160px] flex-1 overflow-y-auto px-3 pb-[max(16px,env(safe-area-inset-bottom))]">
+          {!chats && !err && <li className="py-8 text-center text-[13px] text-white/50">Loading…</li>}
+          {chats && shown.length === 0 && <li className="py-8 text-center text-[13px] text-white/50">No chats found.</li>}
+          {shown.map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => void start(c)}
+                className="flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left transition hover:bg-white/[0.07] disabled:opacity-60"
+              >
+                {c.kind !== "group" && c.other.avatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- our own avatar route
+                  <img src={`/api/avatars/${c.other.id}?v=${c.other.avatar}`} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                ) : (
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/15 text-[15px] font-semibold">{c.other.name.slice(0, 1).toUpperCase()}</span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{c.other.name}</span>
+                <span className="text-[12.5px] font-semibold text-[#3fb6ff]">{busy === c.id ? "Starting…" : c.kind === "group" ? "Group" : "Start"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 function Sheet({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-stretch sm:justify-end" onClick={onClose}>
       <div
-        className="side-sheet max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[28px] bg-[#141414] sm:rounded-[28px]"
+        className="side-sheet max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[28px] bg-ui-field sm:rounded-[28px]"
         onClick={(e) => e.stopPropagation()}
       >
         {children}
@@ -967,7 +1423,16 @@ function Player({ movie, video, onNext, onClose }: { movie: Full; video: Video; 
   const lastSaved = useRef(0);
   // Where playback is; kept here because the <video> is gone by the time we close.
   const at = useRef<{ t: number; d: number | null }>({ t: 0, d: null });
-  const [error, setError] = useState(false);
+  // A dropped connection mid-movie reloads the video and carries on from `at`; `n` counts tries.
+  const [retry, setRetry] = useState<{ id: string; n: number; at: number } | null>(null);
+  const tries = retry?.id === video.id ? retry.n : 0;
+  const [failed, setFailed] = useState<{ id: string; format: boolean } | null>(null);
+  const error = failed?.id === video.id ? failed : null;
+  // Whether this video ever got as far as loading, i.e. the browser can play its format.
+  const loaded = useRef(false);
+  useEffect(() => {
+    loaded.current = false;
+  }, [video.id]);
   const idx = movie.episodes.findIndex((v) => v.id === video.id);
   const next = movie.kind === "series" ? movie.episodes[idx + 1] : undefined;
 
@@ -988,63 +1453,78 @@ function Player({ movie, video, onNext, onClose }: { movie: Full; video: Video; 
   useEffect(() => {
     const onHide = () => document.visibilityState === "hidden" && save(true);
     document.addEventListener("visibilitychange", onHide);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
     return () => {
       save(true);
       at.current = { t: 0, d: null };
       lastSaved.current = 0;
       document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("keydown", esc);
     };
-  }, [save, onClose]);
+  }, [save]);
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-black">
-      <div className="flex items-center gap-3 px-3 pb-2 pt-[max(8px,env(safe-area-inset-top))]">
-        <button type="button" onClick={onClose} aria-label="Back" className="grid h-10 w-10 place-items-center rounded-full bg-white/10">
-          <ArrowLeft className="h-5 w-5" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold">{movie.title}</p>
-          <p className="truncate text-[12px] text-white/50">
-            {[epLabel(video), video.title, movie.vj && `VJ ${movie.vj}`].filter(Boolean).join(" · ") || "deChat Movies"}
-          </p>
-        </div>
-        {next && (
-          <button type="button" onClick={() => (save(true), onNext(next))} className="rounded-full bg-white/10 px-3 py-2 text-[12.5px] font-medium">
-            Next: {epLabel(next)}
-          </button>
-        )}
-      </div>
-      {error ? (
-        <div className="m-auto max-w-sm px-6 text-center text-[14px] text-white/70">
-          This video can&apos;t play in this browser. MP4 (H.264 video, AAC sound) plays everywhere — ask an admin to re-upload it in that format.
-        </div>
-      ) : (
-        <video
-          key={video.id}
-          src={video.url}
-          controls
-          autoPlay
-          playsInline
-          preload="auto"
-          className="min-h-0 w-full flex-1 bg-black"
-          onLoadedMetadata={(e) => {
-            const el = e.currentTarget;
-            const at = video.position ?? 0;
-            if (at > 5 && (!Number.isFinite(el.duration) || at < el.duration - 30)) el.currentTime = at;
-          }}
-          onTimeUpdate={(e) => (track(e.currentTarget), save())}
-          onPause={(e) => (track(e.currentTarget), save(true))}
-          onEnded={(e) => {
-            track(e.currentTarget);
-            save(true);
-            if (next) onNext(next);
-          }}
-          onError={() => setError(true)}
-        />
-      )}
-    </div>
+    <VideoPlayer
+      videoKey={`${video.id}:${tries}:${retry?.id === video.id ? retry.at : 0}`}
+      // A fresh query string on a retry skips any cached redirect and gets a new signed link.
+      src={retry?.id === video.id ? `${video.url}?retry=${tries}-${Math.round(retry.at)}` : video.url}
+      title={movie.title}
+      sub={[epLabel(video), video.title, movie.vj && `VJ ${movie.vj}`].filter(Boolean).join(" · ") || "deChat Movies"}
+      onClose={onClose}
+      next={next ? { label: epLabel(next), onNext: () => (save(true), onNext(next)) } : undefined}
+      error={
+        error ? (
+          <>
+            {error.format
+              ? "This video can't play in this browser. MP4 (H.264 video, AAC sound) plays everywhere — ask an admin to re-upload it in that format."
+              : "Lost the connection to this video."}
+            {!error.format && (
+              <button
+                type="button"
+                onClick={() => (setFailed(null), setRetry({ id: video.id, n: 0, at: at.current.t }))}
+                className="mx-auto mt-4 block rounded-full bg-white/15 px-5 py-2.5 text-[14px] font-medium text-white"
+              >
+                Try again
+              </button>
+            )}
+          </>
+        ) : undefined
+      }
+      videoProps={{
+        onLoadedMetadata: (e) => {
+          const v = e.currentTarget;
+          loaded.current = true;
+          if (retry?.id === video.id && retry.at) {
+            v.currentTime = retry.at;
+            return;
+          }
+          const resume = video.position ?? 0;
+          if (resume > 5 && (!Number.isFinite(v.duration) || resume < v.duration - 30)) v.currentTime = resume;
+        },
+        onTimeUpdate: (e) => {
+          track(e.currentTarget);
+          save();
+          // Playing smoothly again: a later hiccup gets a fresh set of tries.
+          if (tries && e.currentTarget.currentTime > (retry?.at ?? 0) + 30) setRetry((r) => r && { ...r, n: 0 });
+        },
+        onPause: (e) => (track(e.currentTarget), save(true)),
+        onEnded: (e) => {
+          track(e.currentTarget);
+          save(true);
+          if (next) onNext(next);
+        },
+        onError: (e) => {
+          const code = e.currentTarget.error?.code;
+          if (code === MediaError.MEDIA_ERR_ABORTED) return;
+          const t = e.currentTarget.currentTime || at.current.t;
+          // Only "can't play this format" if it never loaded; anything later is the network.
+          if (!loaded.current && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED && tries >= 1) {
+            setFailed({ id: video.id, format: true });
+          } else if (tries < 3) {
+            setTimeout(() => setRetry({ id: video.id, n: tries + 1, at: t }), tries * 1500);
+          } else {
+            setFailed({ id: video.id, format: !loaded.current && code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED });
+          }
+        },
+      }}
+    />
   );
 }

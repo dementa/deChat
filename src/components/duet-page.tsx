@@ -1,33 +1,47 @@
 "use client";
 
+import {
+  BellRing,
+  ChevronLeft,
+  Clapperboard,
+  Film,
+  FolderOpen,
+  GripVertical,
+  Link as LinkIcon,
+  ListPlus,
+  LogOut,
+  Maximize,
+  MonitorPlay,
+  Music,
+  Pause,
+  PictureInPicture2,
+  Play,
+  Power,
+  Shuffle,
+  SkipForward,
+  Trash2,
+  Upload,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { VideoBar } from "./video-bar";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Avatar } from "./avatar";
 import { measure, uploadFile, useChat, useDuetPeople } from "./chat-store";
-import { DuetReactions, DuetScreen, primeYoutube, useDuet, useDuetClock, videoTools, warmYoutube } from "./duet";
+import { DuetScreen, primeYoutube, useDuet, useDuetClock, videoTools, warmYoutube } from "./duet";
 import { youtubeId } from "@/lib/youtube";
 import { useDuetPlayer } from "./stores";
 import { RoomSheet } from "./room-sheets";
-import { DuetTheater } from "./duet-theater";
+import { DuetLive, DuetTheater } from "./duet-theater";
 import { MyFilesSheet } from "./my-files";
-import {
-  ArrowLeft,
-  Back10Icon,
-  CloseIcon,
-  ExpandIcon,
-  GripIcon,
-  HeadphonesIcon,
-  PauseFilledIcon,
-  PipIcon,
-  PlayFilledIcon,
-  PlusIcon,
-  ShuffleIcon,
-  SkipNextIcon,
-  TrashIcon,
-  TvIcon,
-} from "./icons";
+import { MoviePickerSheet } from "./movie-picker";
+import { MusicLibrary } from "./music-player";
+import { useSongMeta } from "./song-meta";
+
 import { clock } from "@/lib/format";
-import { DUET_REACTIONS, LIMITS, type QueuedSong } from "@/lib/types";
+import { LIMITS, type QueuedSong } from "@/lib/types";
 
 const noop = () => () => {};
 const pipSupported = () =>
@@ -52,6 +66,8 @@ export function DuetPage({ id }: { id: string }) {
   const [theater, setTheater] = useState(false);
   /** "My files": play a song/video that's already uploaded somewhere. */
   const [reusing, setReusing] = useState(false);
+  /** deChat Movies: watch a library movie or episode together. */
+  const [pickingMovie, setPickingMovie] = useState(false);
   const closeTheater = useCallback(() => setTheater(false), []);
   const duet = duets[id];
   const library = duetLibrary[id] ?? [];
@@ -63,8 +79,6 @@ export function DuetPage({ id }: { id: string }) {
   const [link, setLink] = useState("");
   const [linking, setLinking] = useState(false);
 
-  const [scrub, setScrub] = useState<number | null>(null);
-  const scrubRef = useRef<number | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [notice, setNotice] = useState("");
   const [called, setCalled] = useState(false);
@@ -74,6 +88,17 @@ export function DuetPage({ id }: { id: string }) {
   useEffect(() => {
     loadDuet(id).catch(() => {});
   }, [id, loadDuet]);
+
+  // Arrived from "Watch together" in Movies (?join=1): join straight away. The tap that
+  // started it still counts, so the browser lets it play with sound.
+  const router = useRouter();
+  const autoJoin = useSearchParams().get("join") === "1";
+  const hasDuet = !!duet;
+  useEffect(() => {
+    if (!autoJoin || !hasDuet) return;
+    if (joined !== id) join(id);
+    router.replace(`/c/${id}/duet`);
+  }, [autoJoin, hasDuet, joined, id, join, router]);
 
   // Have YouTube's player ready with the video you're about to play (a pasted link, or
   // the last one played here), so tapping Play starts it with sound straight away.
@@ -108,7 +133,7 @@ export function DuetPage({ id }: { id: string }) {
   /** "Tracy" in a chat; "everyone" / "Tracy and 2 others" in a room. */
   const first = room ? (people.length === 1 ? firstOf(people[0]) : "everyone") : people[0] ? firstOf(people[0]) : "";
   const len = (mine && duration) || duet?.duration || 0;
-  const shown = mine ? (scrub ?? time) : 0;
+  const shown = mine ? time : 0;
   const nameOf = (userId: string) => {
     if (userId === me.id) return "you";
     const u = people.find((p) => p.id === userId);
@@ -127,7 +152,10 @@ export function DuetPage({ id }: { id: string }) {
   /** Queue a song/video; if nothing is playing it starts, and this phone joins. */
   const queue = async (fileId: string, kind?: string) => {
     const wasIdle = !duets[id];
-    await duetAction(id, kind === "youtube" ? { action: "queue", youtube: fileId } : { action: "queue", fileId });
+    await duetAction(
+      id,
+      kind === "youtube" ? { action: "queue", youtube: fileId } : kind === "movie" ? { action: "queue", movie: fileId } : { action: "queue", fileId },
+    );
     if (wasIdle || !joined) join(id);
   };
 
@@ -197,450 +225,124 @@ export function DuetPage({ id }: { id: string }) {
     }
   };
 
-  const commit = () => {
-    const to = scrubRef.current;
-    if (to == null) return;
-    scrubRef.current = null;
-    seek(id, to);
-    setScrub(null);
-  };
+  /** Uploaded videos and Movies: the live player (controls, comments and reactions float over the picture). */
+  const live = video && mine && !youtube && !theater;
 
-  const react = (emoji: string) => duetAction(id, { action: "react", emoji }).catch(() => {});
-
-  return (
-    <div className="flex h-full flex-col bg-black text-white">
-      <div className="gradient-chat relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[30px] lg:mx-3 lg:my-3 lg:rounded-[28px]">
-        <header className="flex shrink-0 items-center gap-3 px-4 pb-2 pt-[max(env(safe-area-inset-top),16px)] lg:px-6 lg:pt-5">
-          <Link
-            href={`/c/${id}`}
-            aria-label="Back to chat"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#4a4d57]/70 ring-1 ring-white/15 backdrop-blur-md"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-          <div className="min-w-0 flex-1">
-            <h1 className="flex items-center gap-1.5 text-[20px] font-semibold tracking-[-0.03em]">
-              {video ? <TvIcon className="h-5 w-5" /> : <HeadphonesIcon className="h-5 w-5" />}{" "}
-              <span className="truncate">{room ? room.name : "Duet"}</span>
-            </h1>
-            <p className="truncate text-[11.5px] text-white/70">
-              {room ? `${room.members.length} people · ${here.length + (mine ? 1 : 0)} ${verb}` : label ? `with ${label}` : " "}
-            </p>
-          </div>
-          {people.length > 0 && (
-            <button
-              onClick={() => room && setRoomSheet(true)}
-              disabled={!room}
-              aria-label={room ? "People in this room" : undefined}
-              className="flex shrink-0 -space-x-2"
-              title={otherHere ? hereLine : undefined}
-            >
-              <Avatar user={me} size={28} className={`rounded-full ring-2 ring-black/30 ${mine ? "" : "opacity-40"}`} />
-              {[...here, ...away].slice(0, room ? 3 : 1).map((p) => (
-                <Avatar key={p.id} user={p} size={28} className={`rounded-full ring-2 ring-black/30 ${here.includes(p) ? "" : "opacity-40"}`} />
-              ))}
-              {room && people.length > 3 && (
-                <span className="grid h-7 w-7 place-items-center rounded-full bg-white/20 text-[10.5px] font-semibold ring-2 ring-black/30">
-                  +{people.length - 3}
-                </span>
-              )}
-            </button>
-          )}
-        </header>
-
-        {notice && (
-          <div className="absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-full bg-black/70 px-4 py-2 text-xs backdrop-blur animate-[pop-in_150ms_ease-out]">
-            {notice}
-          </div>
-        )}
-
-        {duet && <DuetReactions conversationId={id} rise={-420} />}
-
-        <div className="no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-8 lg:px-6">
-          <div className={`mx-auto ${video ? "max-w-2xl" : "max-w-md"}`}>
-            {/* Now playing */}
-            <section className={`mt-2 rounded-[26px] bg-black/30 ring-1 ring-white/10 backdrop-blur-md ${video ? "p-3 sm:p-4" : "p-5"}`}>
-              {video && mine && theater ? (
-                <div className="grid aspect-video w-full place-items-center rounded-[18px] bg-black/60 text-[13px] text-white/60">Playing full screen</div>
-              ) : video && mine ? (
-                <div className="relative">
-                  <DuetScreen youtube={youtube} className="aspect-video w-full rounded-[18px]" />
-                  {needsTap && duet.playing && !youtube && (
-                    <button
-                      onClick={() => toggle(id)}
-                      aria-label="Catch up"
-                      className="absolute inset-0 grid place-items-center rounded-[18px] bg-black/40"
-                    >
-                      <span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black">
-                        <PlayFilledIcon className="ml-1 h-7 w-7" />
-                      </span>
-                    </button>
-                  )}
-                </div>
-              ) : video ? (
-                <div className="grid aspect-video w-full place-items-center rounded-[18px] bg-gradient-to-br from-white/20 to-white/[0.04] ring-1 ring-white/15">
-                  <TvIcon className="h-14 w-14 text-white/80" />
-                </div>
-              ) : (
-                <div className="mx-auto grid aspect-square w-full max-w-[220px] place-items-center rounded-[22px] bg-gradient-to-br from-white/25 to-white/[0.04] ring-1 ring-white/15">
-                  <HeadphonesIcon className={`h-16 w-16 text-white/85 ${playing ? "animate-pulse" : ""}`} />
-                </div>
-              )}
-
-              {duet ? (
-                <div className={video ? "px-2 pb-2" : ""}>
-                  <p className={`mt-4 line-clamp-2 font-semibold leading-snug tracking-[-0.02em] ${video ? "text-[16px]" : "text-center text-[18px]"}`}>
-                    {duet.title}
-                  </p>
-                  <p className={`mt-1 text-[12px] text-white/55 ${video ? "" : "text-center"}`}>
-                    Picked by {nameOf(duet.startedBy)} ·{" "}
-                    {mine ? hereLine : `Not ${verb} on this device`}
-                  </p>
-                  {mine && away.length > 0 && people.length > 0 && (
-                    <div className={`mt-2.5 flex ${video ? "" : "justify-center"}`}>
-                      <button
-                        onClick={() => {
-                          setCalled(true);
-                          duetAction(id, { action: "call" })
-                            .then(() => setNotice(`${ringWho} got a notification`))
-                            .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't reach them"));
-                          window.setTimeout(() => setCalled(false), 30_000);
-                        }}
-                        disabled={called}
-                        className="flex h-8 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-[12.5px] font-semibold ring-1 ring-white/20 transition hover:bg-white/25 active:scale-95 disabled:opacity-50"
-                      >
-                        🔔 {called ? `Called ${ringWho}` : `Call ${ringWho} in`}
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="mt-4 flex items-center gap-2 text-[10.5px] tabular-nums text-white/55">
-                    <span className="w-10 text-right">{clock(shown)}</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={len || 1}
-                      step={1}
-                      value={Math.min(shown, len || 1)}
-                      disabled={!mine || !len}
-                      onChange={(e) => {
-                        scrubRef.current = Number(e.target.value);
-                        setScrub(scrubRef.current);
-                      }}
-                      onPointerUp={commit}
-                      onTouchEnd={commit}
-                      onKeyUp={commit}
-                      onBlur={commit}
-                      aria-label={`Seek for ${all}`}
-                      className="h-5 min-w-0 flex-1 cursor-pointer accent-white disabled:opacity-40"
-                    />
-                    <span className="w-10">{len ? clock(len) : "–:––"}</span>
-                  </div>
-
-                  {mine ? (
-                    <div className="relative mt-3 flex items-center justify-center gap-6">
-                      <button
-                        onClick={() => seek(id, Math.max(0, time - 10))}
-                        aria-label="Back 10 seconds"
-                        className="grid h-11 w-11 place-items-center rounded-full text-white/85 transition active:scale-90"
-                      >
-                        <Back10Icon className="h-6 w-6" />
-                      </button>
-                      <button
-                        onClick={() => toggle(id)}
-                        aria-label={playing ? `Pause for ${all}` : `Play for ${all}`}
-                        className="grid h-16 w-16 place-items-center rounded-full bg-white text-black transition active:scale-95"
-                      >
-                        {playing ? <PauseFilledIcon className="h-7 w-7" /> : <PlayFilledIcon className="ml-1 h-7 w-7" />}
-                      </button>
-                      <button
-                        onClick={() => duetAction(id, { action: "next" }).catch(() => setNotice("Nothing up next. Add something."))}
-                        aria-label="Next"
-                        disabled={!duet.queue.length}
-                        className="grid h-11 w-11 place-items-center rounded-full text-white/85 transition active:scale-90 disabled:opacity-30"
-                      >
-                        <SkipNextIcon className="h-6 w-6" />
-                      </button>
-                      {video && (
-                        <div className="absolute right-0 flex gap-1">
-                          {canPip && !youtube && (
-                            <button
-                              onClick={() => videoTools().pip()}
-                              aria-label="Picture in picture"
-                              className="grid h-9 w-9 place-items-center rounded-full text-white/75 transition hover:bg-white/10"
-                            >
-                              <PipIcon className="h-[18px] w-[18px]" />
-                            </button>
-                          )}
-                          <button
-                            onClick={() => setTheater(true)}
-                            aria-label="Full screen"
-                            className="grid h-9 w-9 place-items-center rounded-full text-white/75 transition hover:bg-white/10"
-                          >
-                            <ExpandIcon className="h-[18px] w-[18px]" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <button
-                      onClick={() => join(id)}
-                      className="mx-auto mt-4 flex h-12 items-center gap-2 rounded-full bg-white px-7 text-[15px] font-semibold text-black transition active:scale-95"
-                    >
-                      {video ? <TvIcon className="h-5 w-5" /> : <HeadphonesIcon className="h-5 w-5" />} {video ? "Watch" : "Listen"}
-                    </button>
-                  )}
-                  {mine && mediaError && (
-                    <div className="mt-3 flex items-center justify-center gap-3 text-[12.5px] text-red-200">
-                      <span>{mediaError}</span>
-                      {duet.queue.length > 0 && (
-                        <button
-                          onClick={() => duetAction(id, { action: "next" }).catch(() => {})}
-                          className="h-7 rounded-full bg-white px-3 text-[12px] font-semibold text-black"
-                        >
-                          Skip
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {mine && needsTap && duet.playing && !mediaError && (
-                    <p className="mt-3 text-center text-[12px] text-white/60">
-                      {youtube ? "Tap the video to start it on this device." : "Paused on this device. Tap ▶ to catch up."}
-                    </p>
-                  )}
-
-                  {/* Reactions */}
-                  <div className="mt-4 flex justify-center gap-1">
-                    {DUET_REACTIONS.map((e) => (
-                      <button
-                        key={e}
-                        onClick={() => react(e)}
-                        aria-label={`React ${e}`}
-                        className="grid h-10 w-10 place-items-center rounded-full text-[22px] transition hover:bg-white/10 active:scale-125"
-                      >
-                        {e}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Stop */}
-                  <div className="mt-3 flex justify-center gap-2">
-                    {mine && (
-                      <button
-                        onClick={leave}
-                        className="flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-4 text-[12.5px] font-semibold ring-1 ring-white/20 transition hover:bg-white/25 active:scale-95"
-                      >
-                        <CloseIcon className="h-3 w-3" /> Stop on this device
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        if (mine) leave();
-                        duetAction(id, { action: "stop" }).catch(() => {});
-                      }}
-                      className="flex h-9 items-center rounded-full bg-red-500/20 px-4 text-[12.5px] font-semibold text-red-200 ring-1 ring-red-300/30 transition hover:bg-red-500/30 active:scale-95"
-                    >
-                      End for {all}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-5 text-center">
-                  <p className="text-[17px] font-semibold">Nothing playing</p>
-                  <p className="mt-1 text-[13px] text-white/55">
-                    Add songs or videos. You and {first || "your friend"} hear and see them in sync{room ? "" : " while you chat"}.
-                  </p>
-                </div>
-              )}
-            </section>
-
-            {/* Add songs / videos */}
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              accept="audio/*,video/mp4,video/quicktime,video/webm,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4,.m4v,.mov,.webm"
-              hidden
-              onChange={(e) => {
-                const files = [...(e.target.files ?? [])];
-                e.target.value = "";
-                if (files.length) void addFiles(files);
-              }}
-            />
-            <button
-              onClick={() => {
-                unlock(); // this tap lets the first one start on its own after uploading
-                picker.current?.click();
-              }}
-              className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-white text-[14px] font-semibold text-black transition active:scale-[0.99]"
-            >
-              <PlusIcon className="h-4 w-4" /> {duet ? "Add songs or videos" : "Choose songs or videos"}
-            </button>
-            <button
-              onClick={() => {
-                unlock(); // this tap lets a picked song start with sound
-                setReusing(true);
-              }}
-              className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-white/10 text-[13.5px] font-semibold ring-1 ring-white/15 transition hover:bg-white/15 active:scale-[0.99]"
-            >
-              🗂️ From my files
-            </button>
-            <p className="mt-1.5 text-center text-[11px] text-white/40">Songs, or MP4/MOV videos up to 2 GB. Already shared? Reuse it, no upload.</p>
-
-            {/* YouTube */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void addLink();
-              }}
-              className="mt-3 flex h-12 items-center gap-2 rounded-2xl bg-black/30 pl-3.5 pr-1.5 ring-1 ring-white/15 focus-within:ring-white/35"
-            >
-              <span aria-hidden className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-[#ff0033] text-white">
-                <PlayFilledIcon className="ml-px h-3 w-3" />
-              </span>
-              <input
-                value={link}
-                onChange={(e) => setLink(e.target.value)}
-                onPaste={(e) => {
-                  const text = e.clipboardData.getData("text");
-                  if (/youtu\.?be/i.test(text)) {
-                    e.preventDefault();
-                    setLink(text.trim());
-                  }
-                }}
-                inputMode="url"
-                autoComplete="off"
-                placeholder="Paste a YouTube link"
-                aria-label="YouTube link"
-                className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-white/40"
-              />
-              <button
-                type="submit"
-                disabled={!link.trim() || linking}
-                className="h-9 shrink-0 rounded-xl bg-white px-4 text-[13px] font-semibold text-black transition active:scale-95 disabled:opacity-40"
-              >
-                {linking ? "Adding…" : duet ? "Add" : "Play"}
-              </button>
-            </form>
-
-            {uploads.length > 0 && (
-              <ul className="mt-3 space-y-1.5">
-                {uploads.map((u) => (
-                  <li key={u.key} className="relative overflow-hidden rounded-xl bg-black/30 px-3 py-2.5 ring-1 ring-white/10">
-                    {!u.error && (
-                      <span className="absolute inset-y-0 left-0 bg-white/10 transition-[width]" style={{ width: `${Math.round(u.progress * 100)}%` }} />
-                    )}
-                    <span className="relative flex items-center gap-2 text-[12.5px]">
-                      <span className="min-w-0 flex-1 truncate">{u.name}</span>
-                      {u.error ? (
-                        <>
-                          <span className="text-right text-red-300">{u.error}</span>
-                          <button
-                            onClick={() => setUploads((all) => all.filter((x) => x.key !== u.key))}
-                            aria-label="Dismiss"
-                            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-white/60"
-                          >
-                            <CloseIcon className="h-3 w-3" />
-                          </button>
-                        </>
-                      ) : (
-                        <span className="tabular-nums text-white/55">{Math.round(u.progress * 100)}%</span>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {/* Up next */}
-            {duet && (
-              <section className="mt-6">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/55">Up next</h2>
-                  {duet.queue.length > 1 && (
-                    <button
-                      onClick={() =>
-                        duetAction(id, { action: "shuffle" })
-                          .then(() => setNotice("Shuffled"))
-                          .catch(() => {})
-                      }
-                      className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-white/75 transition hover:bg-white/10"
-                    >
-                      <ShuffleIcon className="h-3.5 w-3.5" /> Shuffle
-                    </button>
-                  )}
-                </div>
-                {duet.queue.length === 0 ? (
-                  <p className="mt-2 text-[13px] text-white/45">Nothing yet. What you add plays after this one.</p>
-                ) : (
-                  <UpNext
-                    queue={duet.queue}
-                    nameOf={nameOf}
-                    onMove={(itemId, to) => duetAction(id, { action: "move", itemId, to }).catch(() => {})}
-                    onRemove={(itemId) => duetAction(id, { action: "unqueue", itemId }).catch(() => {})}
-                  />
-                )}
-              </section>
-            )}
-
-            {/* Played before */}
-            {library.length > 0 && (
-              <section className="mt-6">
-                <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/55">{room ? "Played in this group" : "Played in this chat"}</h2>
-                <ul className="mt-2 space-y-1">
-                  {library.map((m) => {
-                    const current = duet?.fileId === m.fileId;
-                    const Icon = m.kind === "audio" ? HeadphonesIcon : TvIcon;
-                    return (
-                      <li key={m.fileId} className="flex items-center gap-3 rounded-xl px-3 py-2">
-                        <Icon className="h-4 w-4 shrink-0 text-white/45" />
-                        <span className="min-w-0 flex-1">
-                          <span className={`block truncate text-[13px] ${current ? "font-semibold" : ""}`}>{m.title}</span>
-                          <span className="block text-[11px] text-white/45">
-                            {current ? "Playing now" : `${m.kind === "youtube" ? "YouTube · " : ""}Added by ${nameOf(m.addedBy)}`}
-                            {m.duration ? ` · ${clock(m.duration)}` : ""}
-                          </span>
-                        </span>
-                        {!current && (
-                          <button
-                            onClick={() => {
-                              unlock();
-                              if (m.kind === "youtube" && !duets[id]) primeYoutube(m.fileId);
-                              queue(m.fileId, m.kind)
-                                .then(() => duet && setNotice("Added to Up next"))
-                                .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't add"));
-                            }}
-                            aria-label={duet ? `Add ${m.title} to Up next` : `Play ${m.title}`}
-                            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/10 transition hover:bg-white/20"
-                          >
-                            {duet ? <PlusIcon className="h-4 w-4" /> : <PlayFilledIcon className="ml-0.5 h-3.5 w-3.5" />}
-                          </button>
-                        )}
-                        {!current && (
-                          <button
-                            onClick={() =>
-                              duetAction(id, { action: "forget", fileId: m.fileId })
-                                .then(() => setNotice("Removed"))
-                                .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't remove"))
-                            }
-                            aria-label={`Remove ${m.title}`}
-                            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/50 transition hover:bg-white/10 hover:text-red-300"
-                          >
-                            <TrashIcon className="h-4 w-4" />
-                          </button>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            )}
-
-          </div>
-        </div>
+  /** Add to the Duet: upload, my files, Movies, a YouTube link — as tiles. */
+  const addControls = (
+    <>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        accept="audio/*,video/mp4,video/quicktime,video/webm,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4,.m4v,.mov,.webm"
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (files.length) void addFiles(files);
+        }}
+      />
+      <div className="grid grid-cols-3 gap-2">
+        <Tile
+          Icon={Upload}
+          label="Upload"
+          sub="Songs or videos"
+          onClick={() => {
+            unlock(); // this tap lets the first one start on its own after uploading
+            picker.current?.click();
+          }}
+        />
+        <Tile
+          Icon={FolderOpen}
+          label="My files"
+          sub="Already shared"
+          onClick={() => {
+            unlock();
+            setReusing(true);
+          }}
+        />
+        <Tile
+          Icon={Clapperboard}
+          label="Movies"
+          sub="deChat library"
+          onClick={() => {
+            unlock();
+            setPickingMovie(true);
+          }}
+        />
       </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void addLink();
+        }}
+        className="mt-2 flex h-12 items-center gap-2 rounded-2xl bg-white/[0.06] pl-3.5 pr-1.5 ring-1 ring-white/10 focus-within:ring-white/30"
+      >
+        <LinkIcon className="h-4 w-4 shrink-0 text-white/55" />
+        <input
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData("text");
+            if (/youtu\.?be/i.test(text)) {
+              e.preventDefault();
+              setLink(text.trim());
+            }
+          }}
+          inputMode="url"
+          autoComplete="off"
+          placeholder="Paste a YouTube link"
+          aria-label="YouTube link"
+          className="min-w-0 flex-1 bg-transparent text-[14px] text-white outline-none placeholder:text-white/40"
+        />
+        <button type="submit" disabled={!link.trim() || linking} className="h-9 shrink-0 rounded-xl bg-white px-4 text-[13px] font-semibold text-black transition active:scale-95 disabled:opacity-40">
+          {linking ? "Adding…" : duet ? "Add" : "Play"}
+        </button>
+      </form>
+      <p className="mt-2 text-center text-[11px] text-white/40">MP4/MOV videos up to 2 GB · songs up to 25 MB · reuse anything already shared</p>
+      {uploads.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {uploads.map((u) => (
+            <li key={u.key} className="relative overflow-hidden rounded-xl bg-white/[0.06] px-3 py-2.5 ring-1 ring-white/10">
+              {!u.error && <span className="absolute inset-y-0 left-0 bg-white/10 transition-[width]" style={{ width: `${Math.round(u.progress * 100)}%` }} />}
+              <span className="relative flex items-center gap-2 text-[12.5px] text-white">
+                <Upload className="h-3.5 w-3.5 shrink-0 text-white/50" />
+                <span className="min-w-0 flex-1 truncate">{u.name}</span>
+                {u.error ? (
+                  <>
+                    <span className="text-right text-red-300">{u.error}</span>
+                    <button onClick={() => setUploads((all) => all.filter((x) => x.key !== u.key))} aria-label="Dismiss" className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-white/60">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  <span className="tabular-nums text-white/55">{Math.round(u.progress * 100)}%</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+
+  const sheets = (
+    <>
       {roomSheet && room && <RoomSheet room={room} onClose={() => setRoomSheet(false)} />}
       {theater && mine && video && <DuetTheater id={id} onClose={closeTheater} />}
+      {pickingMovie && (
+        <MoviePickerSheet
+          onClose={() => setPickingMovie(false)}
+          onPick={(videoId) => {
+            setPickingMovie(false);
+            const wasPlaying = !!duets[id];
+            queue(videoId, "movie")
+              .then(() => wasPlaying && setNotice("Added to Up next"))
+              .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't add that"));
+          }}
+        />
+      )}
       {reusing && (
         <MyFilesSheet
           only="playable"
@@ -655,7 +357,343 @@ export function DuetPage({ id }: { id: string }) {
           }}
         />
       )}
+    </>
+  );
+
+  const toast = notice && (
+    <div className="fixed left-1/2 top-20 z-[80] -translate-x-1/2 rounded-full bg-black/80 px-4 py-2 text-xs text-white backdrop-blur animate-[pop-in_150ms_ease-out]">{notice}</div>
+  );
+
+  // Songs (or nothing on yet): deChat Music.
+  if (!video) {
+    return (
+      <div className="relative h-full">
+        <MusicLibrary
+          id={id}
+          library={library}
+          people={people}
+          me={me}
+          backHref={`/c/${id}`}
+          title={room ? room.name : label ? `with ${label}` : "Music"}
+          onAdd={() => {
+            unlock();
+            picker.current?.click();
+          }}
+        >
+          <div className="rounded-[24px] bg-[var(--m-panel)] p-4 text-white ring-1 ring-white/[0.06]">
+            <p className="mb-3 text-[13px] font-semibold">Add to the Duet</p>
+            {addControls}
+          </div>
+        </MusicLibrary>
+        {toast}
+        {sheets}
+      </div>
+    );
+  }
+
+  // Videos: deChat Watch — the live player up top, then what's next and what to add.
+  const glass = "bg-white/[0.07] ring-1 ring-white/10";
+  return (
+    <div className="keep-dark relative h-full overflow-hidden bg-[#0b0b0c] text-white">
+      {/* Soft glow of the picture behind everything */}
+      <div aria-hidden className="pointer-events-none absolute -top-24 left-1/2 h-[420px] w-[140%] -translate-x-1/2 opacity-60 blur-3xl">
+        <Thumb kind={duet.kind} fileId={duet.fileId} title={duet.title} className="h-full w-full" still />
+      </div>
+      <div className="relative flex h-full flex-col">
+        <header className="flex shrink-0 items-center gap-3 px-4 pb-2 pt-[max(env(safe-area-inset-top),14px)] lg:px-6">
+          <Link href={`/c/${id}`} aria-label="Back to chat" className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${glass} backdrop-blur-md`}>
+            <ChevronLeft className="h-5 w-5" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[19px] font-semibold leading-tight tracking-[-0.02em]">Watch together</h1>
+            <p className="truncate text-[12px] text-white/55">{room ? `${room.name} · ${room.members.length} people` : label ? `with ${label}` : " "}</p>
+          </div>
+          {people.length > 0 && (
+            <button onClick={() => room && setRoomSheet(true)} disabled={!room} aria-label={room ? "People in this room" : undefined} className="flex shrink-0 -space-x-2" title={otherHere ? hereLine : undefined}>
+              <Avatar user={me} size={30} className={`rounded-full ring-2 ring-[#0b0b0c] ${mine ? "" : "opacity-40"}`} />
+              {[...here, ...away].slice(0, room ? 3 : 1).map((p) => (
+                <Avatar key={p.id} user={p} size={30} className={`rounded-full ring-2 ring-[#0b0b0c] ${here.includes(p) ? "" : "opacity-40"}`} />
+              ))}
+            </button>
+          )}
+        </header>
+
+        {toast}
+
+        <div className="no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-10 lg:px-6">
+          <div className="mx-auto max-w-2xl">
+            {/* The picture */}
+            <div className="mt-2">
+              {mine && theater ? (
+                <div className="grid aspect-video w-full place-items-center rounded-[18px] bg-black text-[13px] text-white/60 ring-1 ring-white/10">
+                  <span className="flex items-center gap-2">
+                    <Maximize className="h-4 w-4" /> Playing full screen
+                  </span>
+                </div>
+              ) : live ? (
+                <DuetLive id={id} mode="inline" onExpand={() => setTheater(true)} />
+              ) : mine ? (
+                // YouTube: its own picture (nothing can float over it), our controls under it.
+                <div>
+                  <DuetScreen youtube className="aspect-video w-full rounded-[18px]" />
+                  <div className={`mt-2.5 flex items-center gap-1 rounded-2xl px-1.5 py-1 ${glass}`}>
+                    <button onClick={() => toggle(id)} aria-label={playing ? `Pause for ${all}` : `Play for ${all}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
+                      {playing ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="ml-0.5 h-5 w-5" fill="currentColor" />}
+                    </button>
+                    <span className="shrink-0 px-1 text-[11px] tabular-nums text-white/75">
+                      {clock(shown)} / {len ? clock(len) : "–:––"}
+                    </span>
+                    <VideoBar time={shown} length={len} playing={playing} onCommit={(to) => seek(id, to)} />
+                    {duet.queue.length > 0 && (
+                      <button onClick={() => duetAction(id, { action: "next" }).catch(() => {})} aria-label="Next" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
+                        <SkipForward className="h-[18px] w-[18px]" fill="currentColor" />
+                      </button>
+                    )}
+                    <button onClick={() => setTheater(true)} aria-label="Full screen" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
+                      <Maximize className="h-[18px] w-[18px]" />
+                    </button>
+                  </div>
+                  {needsTap && duet.playing && <p className="mt-2 text-center text-[12px] text-white/60">Tap the video to start it on this device.</p>}
+                </div>
+              ) : (
+                // Not watching on this device yet: a still from the video and a big Watch button.
+                <button onClick={() => join(id)} className="group relative block aspect-video w-full overflow-hidden rounded-[18px] bg-black ring-1 ring-white/10">
+                  <Thumb kind={duet.kind} fileId={duet.fileId} title={duet.title} className="absolute inset-0 h-full w-full transition duration-500 group-hover:scale-[1.02]" />
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-black/20" />
+                  <span className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3">
+                    <span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-2xl transition group-active:scale-95">
+                      <Play className="ml-1 h-7 w-7" fill="currentColor" />
+                    </span>
+                    <span className="rounded-full bg-black/50 px-3.5 py-1.5 text-[13px] font-semibold backdrop-blur-md">Watch together</span>
+                  </span>
+                  {otherHere && (
+                    <span className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-black/50 py-1 pl-1 pr-3 text-[12px] backdrop-blur-md">
+                      <span className="flex -space-x-2">
+                        {here.slice(0, 3).map((p) => (
+                          <Avatar key={p.id} user={p} size={22} className="rounded-full ring-2 ring-black/60" />
+                        ))}
+                      </span>
+                      {hereLine}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* What's on */}
+            <div className="mt-4 flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-[18px] font-semibold leading-snug tracking-[-0.015em]">{duet.title}</p>
+                <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-white/55">
+                  <KindIcon kind={duet.kind} className="h-3.5 w-3.5" />
+                  {duet.kind === "youtube" ? "YouTube" : duet.kind === "movie" ? "deChat Movies" : "Video"} · picked by {nameOf(duet.startedBy)} · {mine ? hereLine : `not ${verb} here`}
+                </p>
+              </div>
+            </div>
+            {mine && mediaError && (
+              <div className="mt-3 flex items-center gap-3 rounded-2xl bg-red-500/10 px-3 py-2.5 text-[12.5px] text-red-200 ring-1 ring-red-400/20">
+                <span className="flex-1">{mediaError}</span>
+                {duet.queue.length > 0 && (
+                  <button onClick={() => duetAction(id, { action: "next" }).catch(() => {})} className="h-8 rounded-full bg-white px-3 text-[12px] font-semibold text-black">
+                    Skip
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {mine && away.length > 0 && people.length > 0 && (
+                <Chip
+                  Icon={BellRing}
+                  disabled={called}
+                  onClick={() => {
+                    setCalled(true);
+                    duetAction(id, { action: "call" })
+                      .then(() => setNotice(`${ringWho} got a notification`))
+                      .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't reach them"));
+                    window.setTimeout(() => setCalled(false), 30_000);
+                  }}
+                >
+                  {called ? `Called ${ringWho}` : `Call ${ringWho} in`}
+                </Chip>
+              )}
+              {mine && canPip && !youtube && (
+                <Chip Icon={PictureInPicture2} onClick={() => videoTools().pip()}>
+                  Floating window
+                </Chip>
+              )}
+              {mine && (
+                <Chip Icon={LogOut} onClick={leave}>
+                  Stop here
+                </Chip>
+              )}
+              <Chip
+                Icon={Power}
+                danger
+                onClick={() => {
+                  if (mine) leave();
+                  duetAction(id, { action: "stop" }).catch(() => {});
+                }}
+              >
+                End for {all}
+              </Chip>
+            </div>
+
+            {/* Up next */}
+            <section id="duet-up-next" className="mt-8 scroll-mt-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold">Up next</h2>
+                {duet.queue.length > 1 && (
+                  <button
+                    onClick={() =>
+                      duetAction(id, { action: "shuffle" })
+                        .then(() => setNotice("Shuffled"))
+                        .catch(() => {})
+                    }
+                    className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium text-white/75 ring-1 ring-white/10 hover:bg-white/10"
+                  >
+                    <Shuffle className="h-3.5 w-3.5" /> Shuffle
+                  </button>
+                )}
+              </div>
+              {duet.queue.length === 0 ? (
+                <p className="mt-2 text-[13px] text-white/45">Nothing yet. What you add plays after this one.</p>
+              ) : (
+                <UpNext
+                  queue={duet.queue}
+                  nameOf={nameOf}
+                  onMove={(itemId, to) => duetAction(id, { action: "move", itemId, to }).catch(() => {})}
+                  onRemove={(itemId) => duetAction(id, { action: "unqueue", itemId }).catch(() => {})}
+                />
+              )}
+            </section>
+
+            {/* Add */}
+            <section className="mt-8">
+              <h2 className="mb-3 text-[15px] font-semibold">Add to the Duet</h2>
+              {addControls}
+            </section>
+
+            {/* Played before */}
+            {library.length > 0 && (
+              <section className="mt-8">
+                <h2 className="text-[15px] font-semibold">{room ? "Played in this group" : "Played in this chat"}</h2>
+                <ul className="mt-3 space-y-2">
+                  {library.map((m) => {
+                    const current = duet.fileId === m.fileId;
+                    return (
+                      <li key={m.fileId} className={`flex items-center gap-3 rounded-2xl p-2 pr-2.5 ${current ? "bg-white/[0.09] ring-1 ring-white/15" : ""}`}>
+                        <Thumb kind={m.kind} fileId={m.fileId} title={m.title} className="aspect-video w-24 shrink-0 overflow-hidden rounded-xl" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13.5px] font-medium">{m.title}</span>
+                          <span className="mt-0.5 flex items-center gap-1 text-[11.5px] text-white/45">
+                            <KindIcon kind={m.kind} className="h-3 w-3" />
+                            {current ? "Playing now" : `Added by ${nameOf(m.addedBy)}`}
+                            {m.duration ? ` · ${clock(m.duration)}` : ""}
+                          </span>
+                        </span>
+                        {!current && (
+                          <button
+                            onClick={() => {
+                              unlock();
+                              if (m.kind === "youtube" && !duets[id]) primeYoutube(m.fileId);
+                              queue(m.fileId, m.kind)
+                                .then(() => setNotice("Added to Up next"))
+                                .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't add"));
+                            }}
+                            aria-label={`Add ${m.title} to Up next`}
+                            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10 transition hover:bg-white/20"
+                          >
+                            <ListPlus className="h-4 w-4" />
+                          </button>
+                        )}
+                        {!current && (
+                          <button
+                            onClick={() =>
+                              duetAction(id, { action: "forget", fileId: m.fileId })
+                                .then(() => setNotice("Removed"))
+                                .catch((e) => setNotice(e instanceof Error ? e.message : "Couldn't remove"))
+                            }
+                            aria-label={`Remove ${m.title}`}
+                            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white/45 transition hover:bg-white/10 hover:text-red-300"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
+          </div>
+        </div>
+      </div>
+      {sheets}
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Pieces                                                              */
+/* ------------------------------------------------------------------ */
+
+function Tile({ Icon, label, sub, onClick }: { Icon: LucideIcon; label: string; sub: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="flex flex-col items-start gap-2 rounded-2xl bg-white/[0.06] p-3 text-left ring-1 ring-white/10 transition hover:bg-white/[0.1] active:scale-[0.98]">
+      <span className="grid h-9 w-9 place-items-center rounded-xl bg-white text-black">
+        <Icon className="h-[18px] w-[18px]" />
+      </span>
+      <span>
+        <span className="block text-[13.5px] font-semibold text-white">{label}</span>
+        <span className="block text-[11px] text-white/45">{sub}</span>
+      </span>
+    </button>
+  );
+}
+
+function Chip({ Icon, children, onClick, danger, disabled }: { Icon: LucideIcon; children: React.ReactNode; onClick: () => void; danger?: boolean; disabled?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-semibold ring-1 transition active:scale-95 disabled:opacity-50 ${
+        danger ? "bg-red-500/15 text-red-200 ring-red-400/25 hover:bg-red-500/25" : "bg-white/[0.08] text-white ring-white/10 hover:bg-white/[0.14]"
+      }`}
+    >
+      <Icon className="h-3.5 w-3.5" /> {children}
+    </button>
+  );
+}
+
+function KindIcon({ kind, className }: { kind: string; className?: string }) {
+  const I = kind === "audio" ? Music : kind === "youtube" ? MonitorPlay : kind === "movie" ? Clapperboard : Film;
+  return <I className={className} />;
+}
+
+/** A still for a video: YouTube's thumbnail, or a frame a few seconds into the file. */
+function Thumb({ kind, fileId, title = "", className = "", still }: { kind: string; fileId: string; title?: string; className?: string; still?: boolean }) {
+  if (kind === "youtube")
+    // eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail
+    return <img src={`https://i.ytimg.com/vi/${fileId}/hqdefault.jpg`} alt="" className={`object-cover ${className}`} />;
+  if (kind === "audio") return <SongThumb fileId={fileId} title={title} className={className} />;
+  const src = kind === "movie" ? `/api/movies/stream/${fileId}` : `/api/files/${fileId}`;
+  return (
+    <span className={`relative block bg-[#141416] ${className}`}>
+      <video src={`${src}#t=${still ? 8 : 4}`} preload="metadata" muted playsInline className="absolute inset-0 h-full w-full object-cover" />
+    </span>
+  );
+}
+
+/** A song's album cover (from the file, or found online), or the default. */
+function SongThumb({ fileId, title, className = "" }: { fileId: string; title: string; className?: string }) {
+  const meta = useSongMeta(fileId, "audio", title);
+  return meta.cover ? (
+    // eslint-disable-next-line @next/next/no-img-element -- album art
+    <img src={meta.cover} alt="" className={`object-cover ${className}`} />
+  ) : (
+    <span className={`grid place-items-center bg-gradient-to-br from-[#2a2a30] to-[#141416] ${className}`}>
+      <Music className="h-5 w-5 text-white/60" />
+    </span>
   );
 }
 
@@ -680,7 +718,7 @@ function UpNext({
   };
 
   return (
-    <ol className="mt-2 space-y-1.5">
+    <ol className="mt-3 space-y-2">
       {queue.map((q, i) => {
         const dragging = drag?.id === q.id;
         let shift = 0;
@@ -688,22 +726,21 @@ function UpNext({
           if (drag.from < target && i > drag.from && i <= target) shift = -drag.step;
           if (drag.from > target && i < drag.from && i >= target) shift = drag.step;
         }
-        const Icon = q.kind === "audio" ? HeadphonesIcon : TvIcon;
         return (
           <li
             key={q.id}
             style={{ transform: `translateY(${dragging ? drag.dy : shift}px)` }}
-            className={`relative flex items-center gap-2 rounded-xl bg-black/25 py-2 pl-1 pr-2 ring-1 ring-white/10 ${
-              dragging ? "z-10 bg-[#2a2b31] shadow-xl shadow-black/40 ring-white/25" : drag ? "transition-transform duration-150" : ""
+            className={`relative flex items-center gap-2.5 rounded-2xl bg-white/[0.05] p-2 pl-1 ring-1 ring-white/10 ${
+              dragging ? "z-10 bg-[#26262b] shadow-xl shadow-black/50 ring-white/25" : drag ? "transition-transform duration-150" : ""
             }`}
           >
             <button
               aria-label={`Reorder ${q.title}`}
-              className="grid h-9 w-8 shrink-0 cursor-grab touch-none place-items-center text-white/40 active:cursor-grabbing"
+              className="grid h-10 w-7 shrink-0 cursor-grab touch-none place-items-center text-white/35 active:cursor-grabbing"
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId);
                 const row = e.currentTarget.parentElement!;
-                setDrag({ id: q.id, from: i, startY: e.clientY, dy: 0, step: row.offsetHeight + 6 });
+                setDrag({ id: q.id, from: i, startY: e.clientY, dy: 0, step: row.offsetHeight + 8 });
               }}
               onPointerMove={(e) => drag && dragging && setDrag({ ...drag, dy: e.clientY - drag.startY })}
               onPointerUp={end}
@@ -713,22 +750,19 @@ function UpNext({
                 if (e.key === "ArrowDown" && i < queue.length - 1) onMove(q.id, i + 1);
               }}
             >
-              <GripIcon className="h-4 w-4" />
+              <GripVertical className="h-4 w-4" />
             </button>
-            <Icon className="h-4 w-4 shrink-0 text-white/45" />
+            <Thumb kind={q.kind} fileId={q.fileId} title={q.title} className="aspect-video w-20 shrink-0 overflow-hidden rounded-lg" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13.5px] font-medium">{q.title}</span>
-              <span className="block text-[11px] text-white/50">
-                {q.kind === "youtube" ? "YouTube · " : ""}Added by {nameOf(q.addedBy)}
+              <span className="mt-0.5 flex items-center gap-1 text-[11px] text-white/50">
+                <KindIcon kind={q.kind} className="h-3 w-3" />
+                Added by {nameOf(q.addedBy)}
                 {q.duration ? ` · ${clock(q.duration)}` : ""}
               </span>
             </span>
-            <button
-              onClick={() => onRemove(q.id)}
-              aria-label={`Remove ${q.title}`}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/60 transition hover:bg-white/10"
-            >
-              <CloseIcon className="h-3.5 w-3.5" />
+            <button onClick={() => onRemove(q.id)} aria-label={`Remove ${q.title}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/55 transition hover:bg-white/10">
+              <X className="h-4 w-4" />
             </button>
           </li>
         );

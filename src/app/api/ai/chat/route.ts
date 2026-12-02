@@ -14,9 +14,13 @@ export async function GET() {
   return json({ messages: history(user.id), used: usedToday(user.id), limit: DAILY_LIMIT, enabled: aiEnabled() });
 }
 
+/** Switched off: the assistant chat was replaced by the AI stand-in. */
+const ASSISTANT_ON = false;
+
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return error("Not signed in", 401);
+  if (!ASSISTANT_ON) return error("deChat AI chat has been switched off", 410);
   if (!aiEnabled()) return error("deChat AI isn't switched on yet", 501);
   if (usedToday(user.id) >= DAILY_LIMIT) return error(`You've used today's ${DAILY_LIMIT} messages. Come back tomorrow!`, 429);
   const body = await readJson(req);

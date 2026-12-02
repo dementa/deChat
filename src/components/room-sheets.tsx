@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, Image as ImageIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Avatar } from "./avatar";
@@ -8,7 +9,7 @@ import { CloseIcon } from "./icons";
 import { useHome } from "./stores";
 import type { DuetRoom, User } from "@/lib/types";
 
-function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", esc);
@@ -21,7 +22,7 @@ function Sheet({ label, onClose, children }: { label: string; onClose: () => voi
         aria-modal="true"
         aria-label={label}
         onClick={(e) => e.stopPropagation()}
-        className="side-sheet no-scrollbar flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-[#0d0d0f] text-white ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
+        className="side-sheet no-scrollbar flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-ui-base text-white ring-1 ring-white/10 animate-[sheet-up_220ms_ease-out] sm:max-w-md sm:rounded-[28px]"
       >
         <div className="flex shrink-0 items-center justify-between px-5 pb-2 pt-5">
           <h2 className="text-[20px] font-semibold tracking-[-0.02em]">{label}</h2>
@@ -36,7 +37,7 @@ function Sheet({ label, onClose, children }: { label: string; onClose: () => voi
 }
 
 /** Tick people from my circle. */
-function PeoplePicker({ exclude, picked, toggle }: { exclude: Set<string>; picked: Set<string>; toggle: (id: string) => void }) {
+export function PeoplePicker({ exclude, picked, toggle }: { exclude: Set<string>; picked: Set<string>; toggle: (id: string) => void }) {
   const { circle, online } = useChat();
   const [q, setQ] = useState("");
   const people = useMemo(() => {
@@ -67,7 +68,7 @@ function PeoplePicker({ exclude, picked, toggle }: { exclude: Set<string>; picke
           return (
             <li key={u.id}>
               <button onClick={() => toggle(u.id)} className="flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left hover:bg-white/[0.05]">
-                <Avatar user={u} size={40} online={online.has(u.id)} ring="border-[#0d0d0f]" />
+                <Avatar user={u} size={40} online={online.has(u.id)} ring="border-ui-base" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14.5px] font-medium">{u.name}</span>
                   <span className="block truncate text-[12px] text-white/45">@{u.username}</span>
@@ -77,7 +78,7 @@ function PeoplePicker({ exclude, picked, toggle }: { exclude: Set<string>; picke
                     on ? "bg-white text-black ring-white" : "ring-white/30"
                   }`}
                 >
-                  {on ? "✓" : ""}
+                  {on ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
                 </span>
               </button>
             </li>
@@ -133,7 +134,7 @@ export function NewRoomSheet({ onClose, openDuet = false }: { onClose: () => voi
           placeholder="Group name, e.g. Friday Vibes"
           aria-label="Group name"
           autoFocus
-          className="h-12 w-full rounded-full bg-[#0f0f10] px-5 text-[15px] ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35"
+          className="h-12 w-full rounded-full bg-ui-field px-5 text-[15px] ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35"
         />
         <p className="mt-3 px-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">Who&apos;s in · {picked.size} picked</p>
       </div>
@@ -153,7 +154,7 @@ export function NewRoomSheet({ onClose, openDuet = false }: { onClose: () => voi
 }
 
 /** Who's in a group, plus invite, rename and leave. */
-export function RoomSheet({ room, onClose }: { room: DuetRoom; onClose: () => void }) {
+export function RoomSheet({ room, onClose, onWallpaper }: { room: DuetRoom; onClose: () => void; onWallpaper?: () => void }) {
   const { me, online, addToRoom, renameRoom, leaveRoom } = useChat();
   const router = useRouter();
   const [mode, setMode] = useState<"people" | "invite">("people");
@@ -219,12 +220,18 @@ export function RoomSheet({ room, onClose }: { room: DuetRoom; onClose: () => vo
           onChange={(e) => setName(e.target.value)}
           maxLength={40}
           aria-label="Group name"
-          className="h-11 min-w-0 flex-1 rounded-full bg-[#0f0f10] px-4 text-[14.5px] ring-1 ring-white/15 focus:outline-none focus:ring-white/35"
+          className="h-11 min-w-0 flex-1 rounded-full bg-ui-field px-4 text-[14.5px] ring-1 ring-white/15 focus:outline-none focus:ring-white/35"
         />
         <button disabled={busy || !name.trim() || name.trim() === room.name} className="h-11 rounded-full bg-white px-4 text-[13px] font-semibold text-black disabled:opacity-40">
           Rename
         </button>
       </form>
+      {onWallpaper && (
+        <button onClick={onWallpaper} className="mx-5 mb-3 flex h-11 items-center justify-between rounded-2xl bg-white/[0.05] px-4 text-[14px] ring-1 ring-white/10">
+          <span className="flex items-center gap-2"><ImageIcon className="h-4 w-4 text-white/70" /> Wallpaper</span>
+          <span className="text-[12px] text-white/45">Only you see it</span>
+        </button>
+      )}
       <p className="px-6 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-white/45">{room.members.length} people</p>
       <ul className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-3">
         <li>
@@ -235,7 +242,7 @@ export function RoomSheet({ room, onClose }: { room: DuetRoom; onClose: () => vo
         </li>
         {room.members.map((u: User) => (
           <li key={u.id} className="flex items-center gap-3 px-2 py-2">
-            <Avatar user={u} size={40} online={online.has(u.id)} ring="border-[#0d0d0f]" />
+            <Avatar user={u} size={40} online={online.has(u.id)} ring="border-ui-base" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14.5px] font-medium">{u.id === me.id ? "You" : u.name}</span>
               <span className="block truncate text-[12px] text-white/45">

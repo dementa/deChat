@@ -1,0 +1,20 @@
+/* Admin dashboard tokens (always dark: a monitoring console). Chart palette: see components/admin/charts.tsx. */
+.admin-root {
+  color-scheme: dark;
+  --a-page: #0b0b0c;
+  --a-card: #141416;
+  --a-raised: #1e1e21;
+  --a-pop: #232326;
+  --a-track: #232327;
+  --a-border: rgba(255, 255, 255, 0.08);
+  --a-grid: #2a2a2e;
+  --a-axis: #4a4a50;
+  --a-text: #efefef;
+  --a-text-2: #9c9c9c;
+  --a-good-text: #53c556;
+  --a-bad-text: #ff8b8b;
+  font-family: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.admin-root ::selection {
+  background: rgba(51, 140, 237, 0.35);
+}

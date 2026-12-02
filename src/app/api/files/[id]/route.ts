@@ -2,7 +2,7 @@ import { createReadStream, existsSync } from "node:fs";
 import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
 import { canAccessFile, filePath, getFile, isInline } from "@/server/files";
-import { serve } from "@/server/blobs";
+import { r2Object, serve } from "@/server/blobs";
 import { error, withUser } from "@/server/http";
 
 /** Serve an attachment to anyone who can see it (see canAccessFile). Supports Range so video can seek. */
@@ -22,7 +22,26 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/files/[id]">
       "Content-Security-Policy": "default-src 'none'; sandbox",
     });
 
-    // Moved to R2: send the browser straight there (R2 handles Range for video seeking).
+    // Moved to R2. Encrypted files (and ?proxy) come through here: the page reads them with
+    // fetch(), which can't follow a redirect to R2. Others: send the browser straight there.
+    if (!existsSync(filePath(file.id)) && (file.encrypted || req.nextUrl.searchParams.has("proxy"))) {
+      // Pass a Range on to R2, so reading a song's cover (its first few hundred KB) doesn't
+      // pull the whole file through this server.
+      const range = /^bytes=\d*-\d*$/.test(req.headers.get("range") ?? "") ? req.headers.get("range") : null;
+      return r2Object(`files/${file.id}`, range).then((r) => {
+        if (!r?.body) return error("File not found", 404);
+        const h = new Headers({
+          "Content-Type": file.encrypted ? "application/octet-stream" : file.type,
+          "Content-Length": r.headers.get("content-length") ?? String(file.size),
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "private, max-age=31536000, immutable",
+          "X-Content-Type-Options": "nosniff",
+        });
+        const cr = r.headers.get("content-range");
+        if (cr) h.set("Content-Range", cr);
+        return new Response(r.body, { status: r.status === 206 ? 206 : 200, headers: h });
+      });
+    }
     if (!existsSync(filePath(file.id))) {
       return serve(`files/${file.id}`, {
         type: isInline(file.type) ? file.type : "application/octet-stream",

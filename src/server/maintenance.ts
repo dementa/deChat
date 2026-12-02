@@ -19,8 +19,12 @@ const BACKUP_HOUR = 3; // server time
 /** The type to store a disk file under, from what we know about it. */
 function typeOf(key: string) {
   const [folder, name] = key.split("/");
-  if (folder === "avatars") return "image/jpeg";
-  const table = folder === "stickers" ? "stickers" : "files";
+  if (folder === "avatars" || folder === "posters" || folder === "wallpapers") return "image/jpeg";
+  if (folder === "movies") {
+    const v = db.prepare("SELECT type FROM movie_videos WHERE id = ?").get(name) as { type: string } | undefined;
+    return v?.type ?? "video/mp4";
+  }
+  const table = folder === "stickers" ? "stickers" : folder === "stories" ? "stories" : "files";
   const row = db.prepare(`SELECT type FROM ${table} WHERE id = ?`).get(name) as { type: string } | undefined;
   return row?.type ?? "application/octet-stream";
 }

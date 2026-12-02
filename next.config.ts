@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
+/** One id per build: the app compares its own with the server's to notice it's out of date. */
+const BUILD = process.env.NODE_ENV === "production" ? Date.now().toString(36) : "dev";
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_BUILD: BUILD },
   // Self-contained server bundle for deploying to the VPS (see deploy/deploy.sh)
   output: "standalone",
   // Let testers on the public tunnel get hot reload in dev

@@ -8,7 +8,7 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 async function Login({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
   const q = await searchParams;
-  return <AuthForm error={one(q.error)} add={one(q.add)} />;
+  return <AuthForm mode="login" error={one(q.error)} add={one(q.add)} />;
 }
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {

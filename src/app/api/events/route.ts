@@ -18,11 +18,12 @@ export async function GET(req: Request) {
 
       write("retry: 2000\n\n");
       send(hub.hello(user.id));
-      const disconnect = hub.connect(user.id, send);
+      const disconnect = hub.connect(user.id, send, () => cleanup());
       // Keeps proxies/tunnels from closing an idle connection.
       const ping = setInterval(() => {
         try {
-          write(": ping\n\n");
+          // A named event (not a comment) so the browser can tell the stream is alive.
+          write("event: ping\ndata: 1\n\n");
         } catch {
           cleanup();
         }

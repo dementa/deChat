@@ -1,9 +1,6 @@
-import type { Metadata } from "next";
-import { Assistant } from "@/components/assistant";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "deChat AI" };
-
-/** deChat AI assistant (signed-in only, via proxy.ts). */
+/** The deChat AI assistant chat is switched off (replaced by the AI stand-in); its code stays in components/assistant.tsx. */
 export default function AiPage() {
-  return <Assistant />;
+  redirect("/");
 }

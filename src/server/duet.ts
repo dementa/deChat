@@ -1,11 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { Duet, DuetKind, DuetMedia, QueuedSong } from "@/lib/types";
+import type { Duet, DuetComment, DuetKind, DuetMedia, QueuedSong } from "@/lib/types";
 import { memberIds } from "./chat";
 import { db } from "./db";
 import { deleteFile } from "./files";
 import { hub } from "./realtime";
 import { youtubeId } from "@/lib/youtube";
+import { getVideo } from "./movies";
+import { track } from "./analytics";
+import { cleanSongName } from "@/lib/song-title";
 
 /**
  * Duet: a shared song or video per chat. Each state carries the server clock so
@@ -40,6 +43,7 @@ class Duets {
   }
 
   start(conversationId: string, userId: string, song: Song) {
+    track(userId, "duet", song.kind);
     const prev = this.rooms.get(conversationId);
     const now = Date.now();
     const seen = prev?.seen ?? new Map<string, number>();
@@ -54,6 +58,7 @@ class Duets {
       rev: (prev?.duet.rev ?? 0) + 1,
       listeners: [...seen.keys()],
       queue: prev?.duet.queue ?? [],
+      repeat: prev?.duet.repeat ?? "off",
     };
     this.rooms.set(conversationId, { duet, seen });
     remember(conversationId, song, userId);
@@ -127,7 +132,18 @@ class Duets {
   advance(conversationId: string, userId: string, onlyIf?: string): QueuedSong | null {
     const room = this.rooms.get(conversationId);
     if (!room || (onlyIf && room.duet.fileId !== onlyIf)) return null;
-    const [next, ...rest] = room.duet.queue;
+    const d = room.duet;
+    // Repeat one: a song that finished on its own starts again.
+    if (onlyIf && d.repeat === "one") {
+      this.control(conversationId, userId, "play", 0);
+      return null;
+    }
+    // Repeat all: the song that's ending joins the back of Up next.
+    const queue =
+      d.repeat === "all"
+        ? [...d.queue, { id: randomUUID(), fileId: d.fileId, title: d.title, duration: d.duration, kind: d.kind, addedBy: d.startedBy }]
+        : d.queue;
+    const [next, ...rest] = queue;
     if (!next) {
       if (onlyIf) this.control(conversationId, userId, "pause", room.duet.duration ?? room.duet.position);
       return null;
@@ -135,6 +151,22 @@ class Duets {
     room.duet = { ...room.duet, queue: rest };
     this.start(conversationId, next.addedBy, { fileId: next.fileId, title: next.title, duration: next.duration, kind: next.kind });
     return next;
+  }
+
+  /** Repeat off / all / one, for everyone in the Duet. */
+  setRepeat(conversationId: string, mode: "off" | "all" | "one") {
+    const room = this.rooms.get(conversationId);
+    if (!room) return null;
+    room.duet = { ...room.duet, repeat: mode, rev: room.duet.rev + 1 };
+    this.changed(conversationId);
+    return room.duet;
+  }
+
+  /** Put a song at the front of Up next (used by "previous": the current one plays again after it). */
+  pushFront(conversationId: string, song: QueuedSong) {
+    const room = this.rooms.get(conversationId);
+    if (!room) return;
+    room.duet = { ...room.duet, queue: [song, ...room.duet.queue].slice(0, QUEUE_MAX) };
   }
 
   /** Heartbeat from a listening device; `here: false` when it stops listening. */
@@ -154,6 +186,7 @@ class Duets {
     if (!room || room.duet.fileId !== fileId || room.duet.duration || !(seconds > 0 && seconds < 24 * 3600)) return room?.duet ?? null;
     const duration = Math.round(seconds * 10) / 10;
     db.prepare("UPDATE duet_links SET duration = ? WHERE conversation_id = ? AND video_id = ?").run(duration, conversationId, fileId);
+    db.prepare("UPDATE duet_movies SET duration = ? WHERE conversation_id = ? AND video_id = ?").run(duration, conversationId, fileId);
     room.duet = { ...room.duet, duration };
     this.changed(conversationId);
     return room.duet;
@@ -189,6 +222,8 @@ class Duets {
   }
 
   stop(conversationId: string) {
+    // The live chat goes with the Duet.
+    clearDuetComments(conversationId);
     if (!this.rooms.delete(conversationId)) return;
     db.prepare("DELETE FROM duet_state WHERE conversation_id = ?").run(conversationId);
     this.broadcast(conversationId);
@@ -274,12 +309,30 @@ class Duets {
   }
 }
 
-const g = globalThis as unknown as { __dechatDuets3?: Duets };
+const g = globalThis as unknown as { __dechatDuets3?: Duets; __dechatDuetChat?: Map<string, DuetComment[]> };
 export const duets = (g.__dechatDuets3 ??= new Duets());
+
+/* Live chat during a Duet: memory only, the last 200 comments, wiped when the Duet ends. */
+const LIVE_MAX = 200;
+const liveChat = (g.__dechatDuetChat ??= new Map<string, DuetComment[]>());
+export const duetComments = (conversationId: string) => liveChat.get(conversationId) ?? [];
+export function addDuetComment(conversationId: string, comment: DuetComment) {
+  const list = [...duetComments(conversationId), comment].slice(-LIVE_MAX);
+  liveChat.set(conversationId, list);
+  hub.publish(memberIds(conversationId), { type: "duetComment", conversationId, comment });
+}
+export function clearDuetComments(conversationId: string) {
+  liveChat.delete(conversationId);
+}
 
 /** Record a song/video in the chat's "Played in this chat" list (newest first). */
 function remember(conversationId: string, song: Song, userId: string) {
-  if (song.kind === "youtube") {
+  if (song.kind === "movie") {
+    db.prepare(
+      `INSERT INTO duet_movies (conversation_id, video_id, title, duration, added_by, at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT DO UPDATE SET at = excluded.at, title = excluded.title, duration = excluded.duration`,
+    ).run(conversationId, song.fileId, song.title, song.duration, userId, Date.now());
+  } else if (song.kind === "youtube") {
     db.prepare(
       `INSERT INTO duet_links (conversation_id, video_id, title, duration, added_by, at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT DO UPDATE SET at = excluded.at, title = excluded.title`,
@@ -319,6 +372,19 @@ export async function youtubeSong(conversationId: string, input: string): Promis
   }
 }
 
+/**
+ * A movie (or one episode) from deChat Movies, for a Duet. Everyone in the chat can
+ * stream published titles, so nothing is copied or uploaded.
+ */
+export function movieSong(videoId: string, isAdmin: boolean): Song | null {
+  const v = getVideo(videoId);
+  if (!v || (!v.published && !isAdmin)) return null;
+  const m = db.prepare("SELECT title, kind FROM movies WHERE id = ?").get(v.movie_id) as { title: string; kind: string } | undefined;
+  if (!m) return null;
+  const ep = m.kind === "series" && (v.season || v.episode) ? ` · S${v.season} E${v.episode}${v.title ? ` ${v.title}` : ""}` : "";
+  return { fileId: v.id, title: `${m.title}${ep}`.slice(0, 150), duration: v.duration ?? null, kind: "movie" };
+}
+
 export function duetLibrary(conversationId: string): DuetMedia[] {
   const links = db
     .prepare(
@@ -326,7 +392,13 @@ export function duetLibrary(conversationId: string): DuetMedia[] {
         WHERE conversation_id = ? ORDER BY at DESC LIMIT 40`,
     )
     .all(conversationId) as Omit<DuetMedia, "kind">[];
-  return [...uploadedLibrary(conversationId), ...links.map((l) => ({ ...l, kind: "youtube" as const }))]
+  const movies = db
+    .prepare(
+      `SELECT video_id AS fileId, title, duration, added_by AS addedBy, at FROM duet_movies
+        WHERE conversation_id = ? ORDER BY at DESC LIMIT 40`,
+    )
+    .all(conversationId) as Omit<DuetMedia, "kind">[];
+  return [...uploadedLibrary(conversationId), ...links.map((l) => ({ ...l, kind: "youtube" as const })), ...movies.map((l) => ({ ...l, kind: "movie" as const }))]
     .sort((a, b) => b.at - a.at)
     .slice(0, 40);
 }
@@ -358,8 +430,9 @@ export async function forgetMedia(conversationId: string, fileId: string): Promi
   if (room?.fileId === fileId) return "That one is playing now. End the Duet first.";
   if (room?.queue.some((q) => q.fileId === fileId)) return "That one is in Up next. Remove it there first.";
   const link = db.prepare("DELETE FROM duet_links WHERE conversation_id = ? AND video_id = ?").run(conversationId, fileId);
+  const movie = db.prepare("DELETE FROM duet_movies WHERE conversation_id = ? AND video_id = ?").run(conversationId, fileId);
   const media = db.prepare("DELETE FROM duet_media WHERE conversation_id = ? AND file_id = ?").run(conversationId, fileId);
-  if (!link.changes && !media.changes) return "Already removed";
+  if (!link.changes && !media.changes && !movie.changes) return "Already removed";
   if (media.changes) {
     const shared = db.prepare("SELECT 1 FROM messages WHERE file_id = ?").get(fileId);
     const elsewhere = db.prepare("SELECT 1 FROM duet_media WHERE file_id = ?").get(fileId);
@@ -388,5 +461,4 @@ async function sweepVideos() {
 }
 
 /** "01 - My Song (Remastered).mp3" → "01 - My Song (Remastered)" */
-export const songTitle = (fileName: string) =>
-  fileName.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/_/g, " ").trim().slice(0, 150) || "Song";
+export const songTitle = (fileName: string) => cleanSongName(fileName).slice(0, 150) || "Song";

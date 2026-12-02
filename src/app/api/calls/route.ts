@@ -1,6 +1,6 @@
 import { isMember, otherMember } from "@/server/chat";
 import { calls, iceServers } from "@/server/calls";
-import { inCircle } from "@/server/circle";
+import { blockReason, inCircle } from "@/server/circle";
 import { error, json, readJson, withUser } from "@/server/http";
 import type { CallEnd } from "@/lib/types";
 
@@ -10,7 +10,7 @@ export async function GET() {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SDP_MAX = 20_000;
+const SDP_MAX = 40_000; // video adds codec lines
 const ENDS: CallEnd[] = ["hangup", "declined", "failed", "cancelled", "busy"];
 
 /**
@@ -29,9 +29,9 @@ export async function POST(req: Request) {
         const sdp = String(body.sdp ?? "");
         if (!isMember(user.id, conversationId)) return error("Chat not found", 404);
         const other = otherMember(user.id, conversationId);
-        if (!other || !inCircle(user.id, other)) return error("You can only call people in your circle", 403);
+        if (!other || !inCircle(user.id, other)) return error((other && blockReason(user.id, other)) || "You can only call people in your circle", 403);
         if (!sdp || sdp.length > SDP_MAX) return error("Bad call offer", 400);
-        const result = calls.invite(user, other, conversationId, callId, sdp);
+        const result = calls.invite(user, other, conversationId, callId, sdp, body.video === true);
         return result === "busy" ? error("They're on another call", 409) : json({ ok: true });
       }
       case "ringing":
@@ -58,6 +58,9 @@ export async function POST(req: Request) {
         });
         return json({ ok: true });
       }
+      case "media":
+        calls.media(callId, user.id, body.camera === true);
+        return json({ ok: true });
       case "end": {
         const reason = ENDS.includes(body.reason as CallEnd) ? (body.reason as CallEnd) : "hangup";
         calls.end(callId, user.id, reason);

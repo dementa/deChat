@@ -1,5 +1,5 @@
 import { db } from "@/server/db";
-import { addToCircle, getCircle, inCircle, relation, removeFromCircle } from "@/server/circle";
+import { addToCircle, getCircle, iBlocked, inCircle, relation, removeFromCircle } from "@/server/circle";
 import { error, json, readJson, withUser } from "@/server/http";
 import { hub } from "@/server/realtime";
 import { pushTo } from "@/server/push";
@@ -28,7 +28,13 @@ export async function POST(req: Request) {
   return withUser(async (user) => {
     const other = await target(req, user.id);
     if (!other) return error("Person not found", 404);
+    if (iBlocked(user.id, other)) return error("You blocked this person. Unblock them first.", 403);
     const result = addToCircle(user.id, other);
+    // If they blocked me, the request is stored but they don't hear about it.
+    if (iBlocked(other, user.id)) {
+      hub.publish([user.id], { type: "circle" });
+      return json({ relation: result });
+    }
     notify(user.id, other);
     if (result === "outgoing") {
       pushTo([other], () => ({ title: user.name, body: "wants to join your circle", url: "/", tag: `circle-${user.id}` }));

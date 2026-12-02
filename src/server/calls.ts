@@ -5,9 +5,10 @@ import { CALL_PREFIX, type CallEnd, type CallSignal, type User } from "@/lib/typ
 import { createMessage, memberIds } from "./chat";
 import { pushTo } from "./push";
 import { hub } from "./realtime";
+import { track } from "./analytics";
 
 /**
- * Voice calls (1:1, WebRTC). Audio flows directly between the two phones; the
+ * Calls (1:1, WebRTC), voice or video. Audio and video flow directly between the two phones; the
  * server only relays setup messages, rings for a while, and logs the call in the chat.
  * State lives in memory: a restart drops calls in progress (the audio itself may
  * carry on until someone hangs up).
@@ -21,6 +22,7 @@ type Call = {
   caller: User;
   calleeId: string;
   offer: string;
+  video: boolean;
   answeredAt: number | null;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -34,14 +36,14 @@ class Calls {
   }
 
   /** Returns "busy" when the person is already on a call. */
-  invite(caller: User, calleeId: string, conversationId: string, callId: string, sdp: string): "ok" | "busy" {
+  invite(caller: User, calleeId: string, conversationId: string, callId: string, sdp: string, video = false): "ok" | "busy" {
     if (this.byUser.has(caller.id)) {
       // A stale call of mine (e.g. the page was reloaded mid-call): close it first.
       const old = this.byId.get(this.byUser.get(caller.id)!);
       if (old) this.end(old.id, caller.id, old.answeredAt ? "hangup" : "cancelled");
     }
     if (this.byUser.has(calleeId)) {
-      this.log({ conversationId, caller, answeredAt: null }, "busy");
+      this.log({ conversationId, caller, answeredAt: null, video }, "busy");
       return "busy";
     }
     const call: Call = {
@@ -50,16 +52,17 @@ class Calls {
       caller,
       calleeId,
       offer: sdp,
+      video,
       answeredAt: null,
       timer: setTimeout(() => this.end(callId, null, "missed"), RING_MS),
     };
     this.byId.set(callId, call);
     this.byUser.set(caller.id, callId);
     this.byUser.set(calleeId, callId);
-    this.send(calleeId, { kind: "invite", callId, conversationId, from: caller, sdp });
+    this.send(calleeId, { kind: "invite", callId, conversationId, from: caller, sdp, video });
     pushTo([calleeId], () => ({
       title: caller.name,
-      body: "📞 Incoming voice call",
+      body: video ? "📹 Incoming video call" : "📞 Incoming voice call",
       url: `/c/${conversationId}`,
       tag: `call-${callId}`,
     }));
@@ -95,6 +98,13 @@ class Calls {
     return !!to;
   }
 
+  /** Tell the other person my camera went on or off. */
+  media(callId: string, userId: string, camera: boolean) {
+    const call = this.byId.get(callId);
+    const to = call && this.peer(call, userId);
+    if (to) this.send(to, { kind: "media", callId, camera });
+  }
+
   ice(callId: string, userId: string, candidate: Extract<CallSignal, { kind: "ice" }>["candidate"]) {
     const call = this.byId.get(callId);
     const to = call && this.peer(call, userId);
@@ -116,7 +126,7 @@ class Calls {
     if (final === "missed") {
       pushTo([call.calleeId], () => ({
         title: call.caller.name,
-        body: "📞 Missed voice call",
+        body: call.video ? "📹 Missed video call" : "📞 Missed voice call",
         url: `/c/${call.conversationId}`,
         tag: `call-${callId}`,
       }));
@@ -128,18 +138,22 @@ class Calls {
     const id = this.byUser.get(userId);
     const call = id ? this.byId.get(id) : undefined;
     if (!call || call.calleeId !== userId || call.answeredAt) return null;
-    return { kind: "invite", callId: call.id, conversationId: call.conversationId, from: call.caller, sdp: call.offer };
+    return { kind: "invite", callId: call.id, conversationId: call.conversationId, from: call.caller, sdp: call.offer, video: call.video };
   }
 
   /** Leave a note in the chat, sent as the caller. */
-  private log(call: Pick<Call, "conversationId" | "caller" | "answeredAt">, reason: CallEnd) {
+  private log(call: Pick<Call, "conversationId" | "caller" | "answeredAt" | "video">, reason: CallEnd) {
+    const kind = call.video ? "video" : "voice";
+    track(call.caller.id, "call", kind, call.answeredAt ? (Date.now() - call.answeredAt) / 1000 : null, {
+      outcome: call.answeredAt ? "answered" : reason,
+    });
     const text = call.answeredAt
-      ? `${CALL_PREFIX}Voice call · ${clock((Date.now() - call.answeredAt) / 1000)}`
+      ? `${CALL_PREFIX}${call.video ? "Video" : "Voice"} call · ${clock((Date.now() - call.answeredAt) / 1000)}`
         : reason === "declined"
-          ? `${CALL_PREFIX}Declined voice call`
+          ? `${CALL_PREFIX}Declined ${kind} call`
           : reason === "failed"
             ? `${CALL_PREFIX}Call failed`
-            : `${CALL_PREFIX}Missed voice call`;
+            : `${CALL_PREFIX}Missed ${kind} call`;
     const message = createMessage(call.caller.id, call.conversationId, text);
     hub.publish(memberIds(call.conversationId), { type: "message", message });
   }

@@ -4,6 +4,9 @@ import { usePathname } from "next/navigation";
 import { CallLayer } from "./call";
 import { DuetProvider } from "./duet";
 import { NotificationPrompt } from "./notifications";
+import { SecureGate } from "./secure-gate";
+import { UpdateBar } from "./update-bar";
+import { AiPanelHost } from "./ai-trainer";
 import { Sidebar } from "./sidebar";
 
 /**
@@ -22,6 +25,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <NotificationPrompt />
     </div>
     <CallLayer />
+    <SecureGate />
+    <UpdateBar />
+    <AiPanelHost />
     </DuetProvider>
   );
 }

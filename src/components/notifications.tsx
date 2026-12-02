@@ -189,7 +189,7 @@ export function NotificationPrompt() {
 
   return createPortal(
     <div className="fixed inset-x-3 bottom-[max(env(safe-area-inset-bottom),12px)] z-[60] mx-auto max-w-md animate-[sheet-up_260ms_ease-out] lg:bottom-auto lg:left-auto lg:right-6 lg:top-6 lg:mx-0 lg:w-[380px] lg:animate-[fade-in_200ms_ease-out]">
-      <div className="rounded-[22px] bg-[#16161a]/95 p-4 shadow-2xl ring-1 ring-white/12 backdrop-blur-xl">
+      <div className="rounded-[22px] bg-ui-raised/95 p-4 shadow-2xl ring-1 ring-white/12 backdrop-blur-xl">
         <div className="flex items-start gap-3">
           <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[13px] bg-[var(--accent-strong)] text-black">
             <BellIcon className="h-6 w-6" />

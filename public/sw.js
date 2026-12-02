@@ -1,6 +1,6 @@
 // deChat service worker: makes the app installable, loads instantly, and shows an offline page.
 // Chat data (/api) is never cached — it's private and must always be live.
-const VERSION = "dechat-v3";
+const VERSION = "dechat-v5";
 const SHELL = ["/offline.html", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -48,6 +48,54 @@ self.addEventListener("fetch", (event) => {
 
 // ---- Push notifications ----
 
+// End-to-end encrypted messages arrive with a sealed preview. Open it with this device's key
+// (kept in IndexedDB by the app; see src/lib/e2e.ts — same scheme, written out again here).
+const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+
+function e2eIdentity() {
+  return new Promise((resolve) => {
+    const req = indexedDB.open("dechat-e2e", 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore("keys");
+      req.result.createObjectStore("files");
+    };
+    req.onerror = () => resolve(null);
+    req.onsuccess = () => {
+      try {
+        const get = req.result.transaction("keys", "readonly").objectStore("keys").get("self");
+        get.onsuccess = () => resolve(get.result || null);
+        get.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    };
+  });
+}
+
+async function openPreview(e) {
+  const me = await e2eIdentity();
+  if (!me) return null;
+  const ecdh = { name: "ECDH", namedCurve: "P-256" };
+  const theirs = await crypto.subtle.importKey("raw", b64d(e.sp), ecdh, false, []);
+  const bits = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, me.privateKey, 256);
+  const hkdf = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
+  const [a, b] = [me.publicKey, e.sp].sort();
+  const enc = new TextEncoder();
+  const pair = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode("dechat-e2e-v1"), info: enc.encode(`pair|${a}|${b}`) },
+    hkdf,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
+  const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(e.k.i) }, pair, b64d(e.k.k));
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  const text = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(e.pv.i) }, key, b64d(e.pv.c));
+  return (e.prefix || "") + new TextDecoder().decode(text);
+}
+
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -55,7 +103,8 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { title: "deChat", body: event.data ? event.data.text() : "" };
   }
-  const { title = "deChat", body = "", url = "/", tag, badge } = data;
+  const { title = "deChat", url = "/", tag, badge, e2e } = data;
+  let { body = "" } = data;
 
   event.waitUntil(
     (async () => {
@@ -67,6 +116,16 @@ self.addEventListener("push", (event) => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const here = new URL(url, self.location.origin).pathname;
       if (url !== "/" && windows.some((w) => w.visibilityState === "visible" && w.focused && new URL(w.url).pathname === here)) return;
+      if (e2e) body = (await openPreview(e2e).catch(() => null)) || body;
+      // The message reached this phone: the sender gets ✓✓ (like WhatsApp), even with the app closed.
+      const chat = /^\/c\/([0-9a-f-]{36})/.exec(new URL(url, self.location.origin).pathname);
+      if (chat)
+        await fetch("/api/delivered", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId: chat[1] }),
+        }).catch(() => {});
 
       await self.registration.showNotification(title, {
         body,

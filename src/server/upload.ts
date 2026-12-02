@@ -1,6 +1,6 @@
 import "server-only";
 import { isMember, isRoom, otherMember } from "./chat";
-import { inCircle } from "./circle";
+import { blockReason, inCircle } from "./circle";
 import { saveUpload, sweepOrphans, TooLarge } from "./files";
 import { error, json } from "./http";
 import type { FileMeta, User } from "@/lib/types";
@@ -24,7 +24,7 @@ export async function handleUpload(
   // Rooms: any member may add songs/videos. 1:1 chats: only with people in my circle.
   if (!isRoom(conversationId)) {
     const other = otherMember(user.id, conversationId);
-    if (!other || !inCircle(user.id, other)) return error("You can only message people in your circle", 403);
+    if (!other || !inCircle(user.id, other)) return error((other && blockReason(user.id, other)) || "You can only message people in your circle", 403);
   }
   const limit = max >= 1024 ** 3 ? `${Math.round(max / 1024 ** 3)} GB` : `${Math.round(max / 1024 ** 2)} MB`;
   if (Number(req.headers.get("content-length") ?? 0) > max) return error(`Files are limited to ${limit}`, 413);
@@ -63,6 +63,7 @@ export async function handleUpload(
         height: dim("x-height"),
         duration,
         waveform: peaks.length >= 8 ? peaks : undefined,
+        encrypted: req.headers.get("x-encrypted") === "1",
       },
       max,
     );

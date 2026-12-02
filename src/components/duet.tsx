@@ -10,6 +10,7 @@ import { getYt, setYtScreen, setYtVisible, type YtMedia } from "./youtube";
 import { Avatar } from "./avatar";
 import { RaceInviteBanner } from "./race-page";
 import { CloseIcon, HeadphonesIcon, PauseFilledIcon, PlayFilledIcon, TvIcon } from "./icons";
+import { ReactionIcon } from "./reaction-icon";
 import { clock } from "@/lib/format";
 import type { Duet, DuetKind } from "@/lib/types";
 
@@ -50,11 +51,12 @@ export const getVideo = () => {
 /** YouTube's player, driven through the same calls as a media element. */
 const ytEl = () => getYt() as unknown as HTMLMediaElement;
 const mediaFor = (kind: DuetKind | undefined): HTMLMediaElement =>
-  kind === "video" ? getVideo() : kind === "youtube" ? ytEl() : getAudio();
+  kind === "video" || kind === "movie" ? getVideo() : kind === "youtube" ? ytEl() : getAudio();
 /** Has a Duet song/video loaded (not nothing, not the unlock blip of silence). */
-const isFile = (el: HTMLMediaElement) => el.src.includes("/api/files/") || el.src.startsWith("yt:");
+const isFile = (el: HTMLMediaElement) => el.src.includes("/api/files/") || el.src.includes("/api/movies/stream/") || el.src.startsWith("yt:");
 const isYt = (el: HTMLMediaElement) => el.src.startsWith("yt:") || "nudge" in el;
-const srcFor = (d: Duet) => (d.kind === "youtube" ? `yt:${d.fileId}` : `/api/files/${d.fileId}`);
+const srcFor = (d: Duet) =>
+  d.kind === "youtube" ? `yt:${d.fileId}` : d.kind === "movie" ? `/api/movies/stream/${d.fileId}` : `/api/files/${d.fileId}`;
 /** Every element the engine may have loaded, created or not. */
 const allLoaded = () => [audioEl, videoEl, ...(ytCreated ? [ytEl()] : [])].filter(Boolean) as HTMLMediaElement[];
 let ytCreated = false;
@@ -418,7 +420,7 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
       const len = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (d?.duration ?? 0);
       setDuration(len);
       // YouTube only tells the player how long a video is: share it so everyone's seek bar works.
-      if (d && joinedRef.current && d.kind === "youtube" && !d.duration && Number.isFinite(a.duration) && a.duration > 0 && reported.current !== d.fileId) {
+      if (d && joinedRef.current && (d.kind === "youtube" || d.kind === "movie") && !d.duration && Number.isFinite(a.duration) && a.duration > 0 && reported.current !== d.fileId) {
         reported.current = d.fileId;
         duetAction(joinedRef.current, { action: "duration", fileId: d.fileId, seconds: a.duration }).catch(() => {});
       }
@@ -612,10 +614,10 @@ export function DuetReactions({ conversationId, rise = -260 }: { conversationId:
       {items.map((f) => (
         <span
           key={f.id}
-          className="absolute bottom-6 text-[34px] drop-shadow-[0_4px_10px_rgba(0,0,0,0.35)] animate-[float-up_2.5s_ease-out_forwards]"
+          className="absolute bottom-6 drop-shadow-[0_4px_10px_rgba(0,0,0,0.35)] animate-[float-up_2.5s_ease-out_forwards]"
           style={{ left: `${f.left}%`, ["--sway" as string]: `${f.sway}px`, ["--rise" as string]: `${f.rise}px` }}
         >
-          {f.emoji}
+          <ReactionIcon emoji={f.emoji} className="h-9 w-9" />
         </span>
       ))}
     </div>
@@ -704,7 +706,7 @@ function DuetMini() {
   const playing = duet.playing && !needsTap;
   const Icon = duet.kind === "audio" ? HeadphonesIcon : TvIcon;
   return (
-    <div className="fixed bottom-[calc(max(env(safe-area-inset-bottom),14px)+84px)] right-3 z-40 flex shadow-lg shadow-black/40 max-w-[70vw] items-center gap-1 rounded-full bg-[#141416]/90 py-1 pl-1 pr-3 ring-1 ring-white/15 backdrop-blur-md animate-[pop-in_200ms_ease-out]">
+    <div className="fixed bottom-[calc(max(env(safe-area-inset-bottom),14px)+84px)] right-3 z-40 flex shadow-lg shadow-black/40 max-w-[70vw] items-center gap-1 rounded-full bg-ui-field/90 py-1 pl-1 pr-3 ring-1 ring-white/15 backdrop-blur-md animate-[pop-in_200ms_ease-out]">
       <button
         onClick={() => toggle(joined)}
         aria-label={playing ? "Pause Duet" : "Play Duet"}
@@ -835,11 +837,11 @@ function DuetInviteBanner() {
     <div
       key={invite.key}
       role="alert"
-      className="fixed inset-x-3 top-[max(env(safe-area-inset-top),10px)] z-50 mx-auto flex max-w-md items-center gap-3 rounded-[22px] bg-[#18181b]/95 p-2.5 pr-3 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md animate-[sheet-down_260ms_ease-out]"
+      className="fixed inset-x-3 top-[max(env(safe-area-inset-top),10px)] z-50 mx-auto flex max-w-md items-center gap-3 rounded-[22px] bg-ui-raised/95 p-2.5 pr-3 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md animate-[sheet-down_260ms_ease-out]"
     >
       <span className="relative shrink-0">
         <Avatar user={who} size={40} />
-        <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-white text-black ring-2 ring-[#18181b]">
+        <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-white text-black ring-2 ring-ui-raised">
           <Icon className="h-3 w-3" />
         </span>
       </span>

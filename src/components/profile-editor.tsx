@@ -117,7 +117,7 @@ export function PhotoCropper({ file, onCancel, onDone }: { file: File; onCancel:
   const s = cover * view.zoom;
   return (
     <motion.div
-      className="fixed inset-0 z-[70] flex flex-col bg-black text-white"
+      className="keep-dark fixed inset-0 z-[70] flex flex-col bg-black text-white"
       initial={{ opacity: 0, scale: 1.04 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 1.04 }}
@@ -139,7 +139,7 @@ export function PhotoCropper({ file, onCancel, onDone }: { file: File; onCancel:
 
       <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6">
         <div
-          className="relative touch-none select-none overflow-hidden rounded-[28px] bg-[#111] ring-1 ring-white/10"
+          className="relative touch-none select-none overflow-hidden rounded-[28px] bg-ui-field ring-1 ring-white/10"
           style={{ width: size, height: size, cursor: "grab" }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -266,7 +266,7 @@ export function EditProfile({ onClose }: { onClose: () => void }) {
           dragElastic={{ top: 0, bottom: 0.7 }}
           dragListener={!cropping}
           onDragEnd={(_, info) => (info.offset.y > 120 || info.velocity.y > 700) && onClose()}
-          className={`side-sheet w-full max-w-md rounded-t-[28px] bg-[#0d0d0f] text-white ring-1 ring-white/10 sm:rounded-[28px] ${
+          className={`side-sheet w-full max-w-md rounded-t-[28px] bg-ui-base text-white ring-1 ring-white/10 sm:rounded-[28px] ${
             keyboard ? "pb-3" : "pb-[max(env(safe-area-inset-bottom),20px)]"
           }`}
         >
@@ -292,7 +292,7 @@ export function EditProfile({ onClose }: { onClose: () => void }) {
               aria-label={me.avatar ? "Change or remove photo" : "Add a photo"}
             >
               <Avatar user={me} size={96} className="rounded-full ring-4 ring-white/15" />
-              <span className="absolute -bottom-0.5 -right-0.5 grid h-8 w-8 place-items-center rounded-full bg-white text-black ring-4 ring-[#0d0d0f]">
+              <span className="absolute -bottom-0.5 -right-0.5 grid h-8 w-8 place-items-center rounded-full bg-white text-black ring-4 ring-ui-base">
                 <CameraIcon className="h-4 w-4" />
               </span>
             </button>

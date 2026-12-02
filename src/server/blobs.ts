@@ -124,24 +124,39 @@ export async function remove(key: string) {
 
 /**
  * A response that serves the file: from disk if it's still here, else a redirect to a
- * signed R2 link (valid 1 hour) with the type and download name we choose.
+ * signed R2 link (valid 1 hour, or `expires` seconds) with the type and download name we choose.
+ * A long link isn't cached as a redirect: each new load should get a fresh signature.
  */
 export async function serve(
   key: string,
-  opts: { type: string; disposition?: string; headers?: HeadersInit; local: () => Promise<Response> },
+  opts: { type: string; disposition?: string; headers?: HeadersInit; expires?: number; local: () => Promise<Response> },
 ): Promise<Response | null> {
   if (existsSync(localPath(key))) return opts.local();
   if (!client) return null;
   const url = new URL(endpoint(MEDIA_BUCKET, key));
-  url.searchParams.set("X-Amz-Expires", "3600");
+  const expires = opts.expires ?? 3600;
+  url.searchParams.set("X-Amz-Expires", String(expires));
   url.searchParams.set("response-content-type", opts.type);
   url.searchParams.set("response-cache-control", "private, max-age=3000");
   if (opts.disposition) url.searchParams.set("response-content-disposition", opts.disposition);
   const signed = await client.sign(url.toString(), { method: "GET", aws: { signQuery: true } });
   return new Response(null, {
     status: 302,
-    headers: { Location: signed.url, "Cache-Control": "private, max-age=3000" },
+    headers: { Location: signed.url, "Cache-Control": expires > 3600 ? "no-store" : "private, max-age=3000" },
   });
+}
+
+/**
+ * Fetch an object from R2 here on the server and pass it through (no redirect). Used for
+ * bytes the browser must read with fetch(): encrypted files are decrypted by the page,
+ * and a cross-origin redirect to R2 would be blocked (the bucket has no CORS rule).
+ */
+/** An object from R2, or just part of it ("bytes=0-65535"): only those bytes are downloaded. */
+export async function r2Object(key: string, range?: string | null): Promise<Response | null> {
+  if (!client) return null;
+  const res = await r2(endpoint(MEDIA_BUCKET, key), { method: "GET", ...(range ? { headers: { Range: range } } : {}) });
+  if (!res.ok) return null;
+  return res;
 }
 
 /** Stream a disk file, with an optional byte range. */
@@ -159,7 +174,7 @@ export async function moveDiskToR2(typeOf: (key: string) => string) {
   moving = true;
   let moved = 0;
   try {
-    for (const folder of ["avatars", "stickers", "files"]) {
+    for (const folder of ["avatars", "stickers", "files", "movies", "posters", "stories", "wallpapers"]) {
       const dir = path.join(/*turbopackIgnore: true*/ DATA_DIR, folder);
       const names = await readdir(/*turbopackIgnore: true*/ dir).catch(() => [] as string[]);
       for (const name of names) {

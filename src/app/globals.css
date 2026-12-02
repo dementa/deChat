@@ -4,11 +4,27 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
+/*
+ * Surfaces (Me → Appearance flips them for Light; see the "Appearance" section below).
+ *   ui-base      sheets and page panels       ui-field  inputs, composer, cards
+ *   ui-raised    menus, popovers, toasts      ui-chip   gray buttons (ui-chip-hover on hover)
+ *   ui-glass     header buttons and my message bubbles over the chat wash
+ */
+@theme {
+  --color-ui-base: #0d0d0f;
+  --color-ui-field: #0f0f10;
+  --color-ui-raised: #18181b;
+  --color-ui-chip: #3a3b40;
+  --color-ui-chip-hover: #4b4c53;
+  --color-ui-glass: #4b4e59;
+  --color-ui-bubble: rgb(255 255 255 / 0.22);
+}
+
 /* App-like shell: the page itself never scrolls, bounces or zooms — only inner panes scroll. */
 html,
 body {
   height: 100%;
-  background: #000;
+  background: var(--color-black);
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: pan-x pan-y; /* no pinch-zoom */
@@ -19,7 +35,7 @@ body {
 body {
   position: fixed;
   inset: 0;
-  color: #fff;
+  color: var(--color-white);
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
@@ -115,6 +131,65 @@ html[data-theme="midnight"] {
   --accent-strong: #7f88e6;
 }
 
+/*
+ * Appearance (Me → Appearance, src/lib/themes.ts), on <html data-mode>:
+ *   colorful  the theme's washes (default)
+ *   dark      plain near-black, the theme only tints accents
+ *   light     everything flipped light: "white" text becomes black and so on,
+ *             surfaces turn light, washes become pale tints of the theme
+ * .keep-dark keeps full-screen media (status viewer, players, lightbox) dark in every mode.
+ */
+html[data-mode="light"] {
+  color-scheme: light;
+  --color-white: #000;
+  --color-black: #fff;
+  --color-ui-base: #f2f2f5;
+  --color-ui-field: #ffffff;
+  --color-ui-raised: #ffffff;
+  --color-ui-chip: #e3e3e8;
+  --color-ui-chip-hover: #d5d5dc;
+  --color-ui-glass: color-mix(in oklab, var(--b) 28%, white);
+  --color-ui-bubble: #ffffff;
+  /* Pale tints are made for dark backgrounds: deepen them on light ones. */
+  --color-red-100: #8f1d2a;
+  --color-red-200: #a3202f;
+  --color-red-300: #c0283a;
+  --color-red-400: #d12f43;
+  --color-amber-200: #8a5a00;
+  --color-amber-300: #9a6400;
+  --color-emerald-400: #0e8a5a;
+  --accent: color-mix(in oklab, var(--accent-strong) 60%, black);
+  --accent-soft: color-mix(in oklab, var(--accent-strong) 70%, black);
+}
+html[data-mode="light"] body {
+  background: #f2f2f5;
+}
+html[data-mode="dark"] {
+  --color-ui-glass: #2c2d33;
+  --color-ui-bubble: #1f2024;
+}
+.keep-dark,
+html[data-mode="light"] .keep-dark {
+  color-scheme: dark;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-ui-base: #0d0d0f;
+  --color-ui-field: #0f0f10;
+  --color-ui-raised: #18181b;
+  --color-ui-chip: #3a3b40;
+  --color-ui-chip-hover: #4b4c53;
+  --color-ui-glass: #4b4e59;
+  --color-ui-bubble: rgb(255 255 255 / 0.22);
+  --color-red-100: oklch(93.6% 0.032 17.717);
+  --color-red-200: oklch(88.5% 0.062 18.334);
+  --color-red-300: oklch(80.8% 0.114 19.571);
+  --color-red-400: oklch(70.4% 0.191 22.216);
+  --color-amber-200: oklch(92.4% 0.12 95.746);
+  --color-amber-300: oklch(87.9% 0.169 91.605);
+  --color-emerald-400: oklch(76.5% 0.177 163.223);
+  color: #fff;
+}
+
 /* Wash behind the home header */
 .gradient-home {
   background:
@@ -141,6 +216,26 @@ html[data-theme="midnight"] {
       color-mix(in oklab, var(--b) 75%, var(--n)) 55%,
       color-mix(in oklab, var(--a) 60%, var(--c)) 100%
     );
+}
+
+html[data-mode="dark"] .gradient-home {
+  background: linear-gradient(170deg, #1c1c20 0%, #121215 100%);
+}
+html[data-mode="dark"] .gradient-chat {
+  background: #0b0b0d;
+}
+html[data-mode="light"] .gradient-home {
+  background:
+    radial-gradient(90% 70% at 0% 0%, color-mix(in oklab, var(--a) 45%, white) 0%, transparent 60%),
+    radial-gradient(80% 90% at 100% 20%, color-mix(in oklab, var(--b) 45%, white) 0%, transparent 65%),
+    linear-gradient(160deg, color-mix(in oklab, var(--a) 30%, white), color-mix(in oklab, var(--b) 35%, white));
+}
+html[data-mode="light"] .gradient-chat {
+  background: linear-gradient(180deg, #f7f7f9 0%, color-mix(in oklab, var(--b) 14%, white) 60%, color-mix(in oklab, var(--a) 18%, white) 100%);
+}
+html[data-mode="light"] .keep-dark.gradient-chat,
+html[data-mode="light"] .keep-dark .gradient-chat {
+  background: #0b0b0d;
 }
 
 .no-scrollbar {
@@ -207,4 +302,53 @@ html[data-theme="midnight"] {
 .msg-flash {
   animation: msg-flash 1.5s ease-out;
   border-radius: 14px;
+}
+
+/* A new status: its ring pulses outward. */
+@keyframes status-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 110, 140, 0.55); transform: scale(1); }
+  45% { transform: scale(1.05); }
+  70% { box-shadow: 0 0 0 9px rgba(255, 110, 140, 0); transform: scale(1); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 110, 140, 0); transform: scale(1); }
+}
+.status-pulse {
+  animation: status-pulse 1.8s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-pulse { animation: none; }
+}
+
+/* A chat theme (wallpaper + bubble color): text on themed bubbles stays white in every mode. */
+[data-bubble] .bg-ui-glass\/80,
+[data-bubble] .bg-ui-glass\/75,
+[data-bubble] .bg-ui-glass\/60,
+[data-bubble] .bg-ui-bubble {
+  --color-white: #fff;
+  --color-black: #000;
+  color: #fff;
+}
+
+
+/* deChat Music (library, now playing): follows the app's look — dark by default, light in Light. */
+.music {
+  --m-bg: #0f0f11;
+  --m-bg2: #0b0b0d;
+  --m-rail: #19191c;
+  --m-mini: #1e1e22;
+  --m-sheet: #1a1a1e;
+  --m-tab: #222227;
+  --m-panel: #1c1c20;
+  --m-ink: #f1f1f3;
+  --m-on-ink: #0f0f11;
+}
+html[data-mode="light"] .music {
+  --m-bg: #ececec;
+  --m-bg2: #e6e6e6;
+  --m-rail: #dedede;
+  --m-mini: #dcdcdc;
+  --m-sheet: #ffffff;
+  --m-tab: #232323;
+  --m-panel: #1f1f1f;
+  --m-ink: #141414;
+  --m-on-ink: #ffffff;
 }

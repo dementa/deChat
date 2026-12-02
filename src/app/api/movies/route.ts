@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { getCurrentUser } from "@/server/auth";
 import { error, json, readJson } from "@/server/http";
-import { continueWatching, createMovie, getMovie, isMovieAdmin, listMovies, movieFields } from "@/server/movies";
+import { continueWatching, createMovie, featuredMovies, getMovie, isMovieAdmin, listMovies, movieFields } from "@/server/movies";
 import { tmdbEnabled } from "@/server/tmdb";
 import { aiEnabled } from "@/server/ai";
 
@@ -34,6 +34,7 @@ export async function GET(req: NextRequest) {
     tmdb: admin && tmdbEnabled(),
     ai: admin && aiEnabled(),
     continue: page === 1 && !search && !genre ? continueWatching(user.id) : undefined,
+    featured: page === 1 && !search && !genre ? featuredMovies() : undefined,
   });
 }
 

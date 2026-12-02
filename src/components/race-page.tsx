@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowLeft as ArrowLeftIcon, ArrowRight as ArrowRightIcon, ArrowUp as ArrowUpIcon, BellRing, Flag, Skull, Trophy } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -254,9 +255,9 @@ export function RacePage({ id }: { id: string }) {
     : !race || (!myReady && !theirReady)
       ? { text: level.hint, button: { label: `Race ${first}`, run: () => act({ action: "ready" }), primary: true } }
       : myReady && theirReady && !theyreHere
-        ? { text: `${first} accepted! Waiting for them to open the game…`, button: { label: `🔔 Call ${first}`, run: () => act({ action: "invite" }) } }
+        ? { text: `${first} accepted! Waiting for them to open the game…`, button: { label: `Call ${first}`, bell: true, run: () => act({ action: "invite" }) } }
         : myReady && !theirReady
-          ? { text: `Waiting for ${first}… practice meanwhile`, button: { label: "🔔 Nudge", run: () => act({ action: "invite" }) } }
+          ? { text: `Waiting for ${first}… practice meanwhile`, button: { label: "Nudge", bell: true, run: () => act({ action: "invite" }) } }
           : { text: `${first} challenged you!`, button: { label: "I'm ready", run: () => act({ action: "ready" }), primary: true }, hot: true };
 
   const hudButton =
@@ -266,7 +267,7 @@ export function RacePage({ id }: { id: string }) {
     <div
       className={
         touch
-          ? "fixed inset-0 z-[70] select-none overflow-hidden bg-[#9a6a05] text-white"
+          ? "keep-dark fixed inset-0 z-[70] select-none overflow-hidden bg-[#9a6a05] text-white"
           : "flex h-full flex-col bg-black p-0 text-white lg:p-3"
       }
     >
@@ -291,7 +292,7 @@ export function RacePage({ id }: { id: string }) {
             {phase === "done" && race && (
               <div className="absolute inset-0 grid place-items-center bg-black/60 p-4 text-center animate-[fade-in_200ms_ease-out]">
                 <div>
-                  <p className="text-[34px] font-bold tracking-[-0.03em]">{iWon ? "You win! 🏆" : `${first} wins`}</p>
+                  <p className="text-[34px] font-bold tracking-[-0.03em]">{iWon ? <>You win! <Trophy className="inline h-8 w-8 -translate-y-1 text-[#ffc83d]" /></> : `${first} wins`}</p>
                   <p className="mt-1 text-[13px] text-white/70">
                     {race.time != null ? `${iWon ? "You" : first} reached the door in ${(race.time / 1000).toFixed(1)}s` : `${iWon ? first : "You"} left the race`}
                   </p>
@@ -345,7 +346,7 @@ export function RacePage({ id }: { id: string }) {
             <Avatar user={me} size={24} className="rounded-full" />
             {score ?? "0 – 0"}
             {other && <Avatar user={other} size={24} className="rounded-full" />}
-            <span className="ml-1 text-white/60">💀{deaths}</span>
+            <span className="ml-1 inline-flex items-center gap-0.5 text-white/60"><Skull className="h-3.5 w-3.5" />{deaths}</span>
           </div>
         </div>
 
@@ -365,6 +366,7 @@ export function RacePage({ id }: { id: string }) {
                   lobby.button.primary ? "bg-white text-black" : "bg-white/15 ring-1 ring-white/20"
                 }`}
               >
+                {"bell" in lobby.button && lobby.button.bell && <BellRing className="mr-1.5 inline h-4 w-4 -translate-y-px" />}
                 {lobby.button.label}
               </button>
             </div>
@@ -396,7 +398,7 @@ export function RacePage({ id }: { id: string }) {
           </>
         ) : (
           <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-[11.5px] text-white/45">
-            ← → or A D to run · ↑ W or Space to jump
+            <ArrowLeftIcon className="inline h-3 w-3" /> <ArrowRightIcon className="inline h-3 w-3" /> or A D to run · <ArrowUpIcon className="inline h-3 w-3" /> W or Space to jump
           </p>
         )}
       </div>
@@ -468,11 +470,11 @@ export function RaceInviteBanner() {
     <div
       key={invite.key}
       role="alert"
-      className="fixed inset-x-3 top-[max(env(safe-area-inset-top),10px)] z-50 mx-auto flex max-w-md items-center gap-3 rounded-[22px] bg-[#18181b]/95 p-2.5 pr-3 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md animate-[sheet-down_260ms_ease-out]"
+      className="fixed inset-x-3 top-[max(env(safe-area-inset-top),10px)] z-50 mx-auto flex max-w-md items-center gap-3 rounded-[22px] bg-ui-raised/95 p-2.5 pr-3 shadow-2xl shadow-black/50 ring-1 ring-white/15 backdrop-blur-md animate-[sheet-down_260ms_ease-out]"
     >
       <Avatar user={who} size={40} className="rounded-full" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13.5px] font-semibold">{firstName(who.name)} challenged you 🏁</span>
+        <span className="block truncate text-[13.5px] font-semibold">{firstName(who.name)} challenged you <Flag className="inline h-3.5 w-3.5 -translate-y-px" /></span>
         <span className="block truncate text-[12px] text-white/60">Trap Race: first to the door wins</span>
       </span>
       <button

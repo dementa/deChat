@@ -17,6 +17,8 @@ const QUEUE_MAX = 500;
  */
 class Hub {
   private streams = new Map<string, Set<Send>>();
+  /** How to end each open stream (on shutdown). */
+  private closers = new Set<() => void>();
   private pollers = new Map<string, Poller>();
   private seq = 0;
 
@@ -33,14 +35,16 @@ class Hub {
   }
 
   /** Register an SSE stream; returns its disconnect function. */
-  connect(userId: string, send: Send) {
+  connect(userId: string, send: Send, close?: () => void) {
     const wasOnline = this.isOnline(userId);
     let set = this.streams.get(userId);
     if (!set) this.streams.set(userId, (set = new Set()));
     set.add(send);
+    if (close) this.closers.add(close);
     if (!wasOnline) this.announce(userId, true);
 
     return () => {
+      if (close) this.closers.delete(close);
       const s = this.streams.get(userId);
       if (!s?.delete(send)) return;
       if (s.size === 0) this.streams.delete(userId);
@@ -109,6 +113,15 @@ class Hub {
   /** Snapshot for a (re)connecting client: which of their circle is online. */
   hello(userId: string): ServerEvent {
     return { type: "hello", online: circleIds(userId).filter((id) => this.isOnline(id)) };
+  }
+
+  /**
+   * The server is stopping (a deploy): end every live connection now so the restart takes
+   * a second, not the 90 s systemd waits before killing us. Clients reconnect and catch up.
+   */
+  shutdown() {
+    for (const close of [...this.closers]) close();
+    for (const p of this.pollers.values()) [...p.waiters].forEach((wake) => wake());
   }
 
   private sweep() {

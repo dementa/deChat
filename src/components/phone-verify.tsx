@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { COUNTRIES, guessCountry, maskPhone } from "@/lib/phone";
 
-export type Account = { email: string | null; phone: string | null; google?: boolean };
+export type Account = { email: string | null; phone: string | null; google?: boolean; password?: boolean };
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -39,7 +39,7 @@ export function PhoneVerify({ onVerified, compact = false }: { onVerified: (acco
   const [error, setError] = useState("");
 
   const field =
-    "h-12 w-full rounded-full bg-[#0f0f10] px-5 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
+    "h-12 w-full rounded-full bg-ui-field px-5 text-[14px] text-white ring-1 ring-white/15 placeholder:text-white/35 focus:outline-none focus:ring-white/35";
 
   const send = async () => {
     setError("");
@@ -87,7 +87,7 @@ export function PhoneVerify({ onVerified, compact = false }: { onVerified: (acco
               value={cc}
               onChange={(e) => setCountry(e.target.value)}
               aria-label="Country"
-              className="h-12 w-[104px] shrink-0 appearance-none rounded-full bg-[#0f0f10] px-4 text-[14px] text-white ring-1 ring-white/15 focus:outline-none focus:ring-white/35"
+              className="h-12 w-[104px] shrink-0 appearance-none rounded-full bg-ui-field px-4 text-[14px] text-white ring-1 ring-white/15 focus:outline-none focus:ring-white/35"
             >
               {COUNTRIES.map((c) => (
                 <option key={c.code + c.name} value={c.code}>

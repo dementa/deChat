@@ -1,5 +1,6 @@
 "use client";
 
+import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
@@ -129,7 +130,7 @@ export function InstallPrompt() {
     <>
       {showBanner && !sheet && (
         <div className="fixed inset-x-3 bottom-[max(env(safe-area-inset-bottom),12px)] z-[60] mx-auto max-w-md animate-[sheet-up_260ms_ease-out] lg:bottom-auto lg:left-auto lg:right-6 lg:top-6 lg:mx-0 lg:w-[380px] lg:animate-[fade-in_200ms_ease-out]">
-          <div className="flex items-center gap-3 rounded-[22px] bg-[#16161a]/95 p-3 pr-2 shadow-2xl ring-1 ring-white/12 backdrop-blur-xl">
+          <div className="flex items-center gap-3 rounded-[22px] bg-ui-raised/95 p-3 pr-2 shadow-2xl ring-1 ring-white/12 backdrop-blur-xl">
             {/* eslint-disable-next-line @next/next/no-img-element -- static app icon */}
             <img src="/icons/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-[13px]" />
             <div className="min-w-0 flex-1">
@@ -156,7 +157,7 @@ export function InstallPrompt() {
             aria-modal="true"
             aria-label="Install deChat"
             onClick={(e) => e.stopPropagation()}
-            className="side-sheet w-full max-w-md rounded-t-[28px] bg-[#111114] px-6 pb-[max(env(safe-area-inset-bottom),24px)] pt-6 ring-1 ring-white/10 animate-[sheet-up_240ms_ease-out] sm:rounded-[28px] sm:pb-6"
+            className="side-sheet w-full max-w-md rounded-t-[28px] bg-ui-field px-6 pb-[max(env(safe-area-inset-bottom),24px)] pt-6 ring-1 ring-white/10 animate-[sheet-up_240ms_ease-out] sm:rounded-[28px] sm:pb-6"
           >
             <div className="flex items-start gap-4">
               {/* eslint-disable-next-line @next/next/no-img-element -- static app icon */}
@@ -206,7 +207,7 @@ function Steps({ platform, canPrompt, onInstall }: { platform: Platform; canProm
         </Step>
         <Step n={2}>Or copy the link and paste it into Safari:</Step>
         <button onClick={copy} className="h-11 w-full rounded-full bg-white/10 text-[14px] font-semibold ring-1 ring-white/15">
-          {copied ? "Link copied ✓ Now open Safari" : "Copy link"}
+          {copied ? <>Link copied<Check className="mx-1 inline h-4 w-4 -translate-y-px" />Now open Safari</> : "Copy link"}
         </button>
       </ol>
     );
@@ -256,7 +257,7 @@ function Steps({ platform, canPrompt, onInstall }: { platform: Platform; canProm
         In Chrome or Edge, click the <b>install icon</b> at the right end of the address bar.
       </Step>
       <Step n={2}>
-        In Safari on Mac: <b>File → Add to Dock</b>.
+        In Safari on Mac: <b>File <ChevronRight className="inline h-3.5 w-3.5 -translate-y-px" /> Add to Dock</b>.
       </Step>
     </ol>
   );

@@ -24,10 +24,16 @@ export const vapidPublicKey = keys.publicKey;
 
 export type PushPayload = {
   title: string;
+  /** Shown as is, or when `e2e` can't be opened on the phone. */
   body: string;
   url: string;
   tag: string;
   badge?: number;
+  /**
+   * An end-to-end encrypted message: the phone opens the sealed preview with its own key
+   * (public/sw.js) and shows "prefix + preview". The server can't read it.
+   */
+  e2e?: { sp: string; pv: { i: string; c: string }; k: { i: string; k: string }; prefix?: string };
 };
 
 type SubRow = { endpoint: string; p256dh: string; auth: string };

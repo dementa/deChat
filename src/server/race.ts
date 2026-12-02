@@ -2,6 +2,7 @@ import "server-only";
 import type { Race } from "@/lib/types";
 import { LEVELS } from "@/lib/race-engine";
 import { hub } from "./realtime";
+import { track } from "./analytics";
 
 /**
  * Trap Race matches, one per chat, kept in memory (a restart just ends them).
@@ -87,6 +88,7 @@ class Races {
     if (r.state === "waiting" && r.ready.length === 2 && r.present.length === 2) {
       r.state = "running";
       r.startAt = Date.now() + COUNTDOWN_MS;
+      track(r.players[0], "race", "start", null, { level: r.level });
     }
   }
 
