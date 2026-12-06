@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 const SESSION_COOKIE = "dechat_session";
 const AUTH_PAGES = ["/login", "/signup"];
 /** Open to everyone, signed in or not. */
-const PUBLIC_PAGES = ["/privacy", "/terms"];
+const PUBLIC_PAGES = ["/privacy", "/terms", "/apps"];
 
 /** Fast cookie-presence redirect. Real session checks happen in the API. */
 export function proxy(req: NextRequest) {

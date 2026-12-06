@@ -25,8 +25,14 @@ rm -f "$STAGE"/.env*                      # never ship local settings/keys (the 
 rm -f "$STAGE"/client_secret*.json        # nor downloaded OAuth client secrets
 mkdir -p "$STAGE/.next"
 cp -R .next/static "$STAGE/.next/static"
-[ -d public ] && cp -R public "$STAGE/public"
-tar -czf "$PKG" -C "$STAGE" .
+# Merge our public/ INTO the bundle's public dir (the standalone output may
+# already contain one; `cp -R public "$STAGE/public"` would nest it as
+# public/public/). Copy contents, and skip macOS AppleDouble (._*) files.
+if [ -d public ]; then
+  mkdir -p "$STAGE/public"
+  COPYFILE_DISABLE=1 cp -R public/. "$STAGE/public/"
+fi
+COPYFILE_DISABLE=1 tar -czf "$PKG" -C "$STAGE" .
 rm -rf "$STAGE"
 echo "  $(du -h "$PKG" | cut -f1)"
 

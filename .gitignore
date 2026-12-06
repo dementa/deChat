@@ -43,3 +43,6 @@ next-env.d.ts
 
 # Google OAuth client downloads
 client_secret_*.json
+
+# Built mobile app binary (served at /apps, produced by the Flutter build)
+public/apps/*.apk
