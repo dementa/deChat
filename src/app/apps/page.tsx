@@ -6,7 +6,7 @@ export const metadata: Metadata = {
 };
 
 const APK = "/apps/dechat.apk";
-const VERSION = "1.0.0";
+const VERSION = "1.0.3";
 
 export default function AppsPage() {
   return (
@@ -35,7 +35,7 @@ export default function AppsPage() {
           Download for Android · {VERSION}
         </a>
         <p className="mt-3 text-center text-[12px] text-white/45">
-          .apk · about 54&nbsp;MB · Android 7.0+
+          .apk · about 58&nbsp;MB · Android 7.0+
         </p>
 
         <div className="mt-10 rounded-[20px] bg-ui-field p-5 ring-1 ring-white/10">
