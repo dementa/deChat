@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { LIMITS } from "@/lib/types";
 import { PhoneVerify } from "./phone-verify";
+import { ForgotPassword } from "./forgot-password";
 
 const ERRORS: Record<string, string> = {
   google_off: "Google sign-in isn't set up on this server yet.",
@@ -24,6 +25,8 @@ export function AuthForm({ mode, error: initialError, add }: { mode: "login" | "
   const [leaving, setLeaving] = useState(false);
   /** After signing up: add a phone so people who know you can find you. */
   const [phoneStep, setPhoneStep] = useState(false);
+  /** Logged out and forgot the password: reset it with a texted code. */
+  const [forgot, setForgot] = useState(false);
   // False in the server HTML; true once the page's code has loaded.
   const hydrated = useSyncExternalStore(
     () => () => {},
@@ -109,6 +112,8 @@ export function AuthForm({ mode, error: initialError, add }: { mode: "login" | "
               Skip for now
             </button>
           </div>
+        ) : forgot ? (
+          <ForgotPassword onDone={enterApp} onBack={() => setForgot(false)} />
         ) : (
           <div className="flex flex-1 flex-col gap-3 px-6 pb-[max(env(safe-area-inset-bottom),28px)] pt-7">
             <a
@@ -167,6 +172,19 @@ export function AuthForm({ mode, error: initialError, add }: { mode: "login" | "
                 onChange={set("password")}
                 aria-label="Password"
               />
+
+              {!isSignup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgot(true);
+                    setError("");
+                  }}
+                  className="-mt-1 self-end px-2 text-[12.5px] text-white/55 underline-offset-2 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              )}
 
               {error && (
                 <p role="alert" className="rounded-2xl bg-red-500/10 px-4 py-2.5 text-[13px] text-red-200 ring-1 ring-red-400/20">

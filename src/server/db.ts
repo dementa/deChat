@@ -121,6 +121,16 @@ function open() {
       used_at    INTEGER
     );
     CREATE INDEX IF NOT EXISTS phone_codes_user ON phone_codes(user_id, sent_at);
+    -- Forgot-password: one SMS reset code per account, valid for 24 hours. Kept apart from
+    -- phone_codes so a reset never collides with verifying a new number.
+    CREATE TABLE IF NOT EXISTS password_resets (
+      user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      phone      TEXT NOT NULL,
+      code_hash  TEXT NOT NULL,
+      sent_at    INTEGER NOT NULL,
+      attempts   INTEGER NOT NULL DEFAULT 0,
+      used_at    INTEGER
+    );
   `);
   // Duet: songs/videos played in each chat, and the live Duet so a restart doesn't end it.
   db.exec(`
