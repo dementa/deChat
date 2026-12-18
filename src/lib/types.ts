@@ -124,7 +124,9 @@ export type DuetRoom = { id: string; name: string; createdBy: string; members: U
 
 /** "youtube": a YouTube video played in YouTube's embedded player; its `fileId` is the YouTube video id. */
 /** movie: a video from deChat Movies (fileId is the movie video id, streamed from the library). */
-export type DuetKind = "audio" | "video" | "youtube" | "movie";
+/** audio/video with an http(s) `fileId`: a direct media link played straight from that URL (perfect sync). */
+/** "embed": any other link, shown in an embedded web player (oEmbed); `fileId` is the embed URL. Best-effort sync. */
+export type DuetKind = "audio" | "video" | "youtube" | "movie" | "embed";
 
 /** A song or video waiting its turn in a Duet. */
 export type QueuedSong = { id: string; fileId: string; title: string; duration: number | null; kind: DuetKind; addedBy: string };

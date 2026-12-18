@@ -149,6 +149,7 @@ function open() {
       duration        REAL,
       added_by        TEXT NOT NULL,
       at              INTEGER NOT NULL,
+      kind            TEXT,
       PRIMARY KEY (conversation_id, video_id)
     );
     -- deChat Movies videos played in a Duet ("Played in this chat").
@@ -166,6 +167,10 @@ function open() {
       data            TEXT NOT NULL
     );
   `);
+  // Migration: duet_links now also holds non-YouTube links (direct media URLs, embeds);
+  // the kind column says which (null = the original YouTube rows).
+  const duetLinkCols = db.prepare("PRAGMA table_info(duet_links)").all() as { name: string }[];
+  if (!duetLinkCols.some((c) => c.name === "kind")) db.exec("ALTER TABLE duet_links ADD COLUMN kind TEXT");
   // Migration: Duets used to post a "🎧 Duet · <title>" message per song. Move them to duet_media.
   const PREFIX = "🎧 Duet · ";
   const old = db

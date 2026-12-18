@@ -52,11 +52,20 @@ export const getVideo = () => {
 const ytEl = () => getYt() as unknown as HTMLMediaElement;
 const mediaFor = (kind: DuetKind | undefined): HTMLMediaElement =>
   kind === "video" || kind === "movie" ? getVideo() : kind === "youtube" ? ytEl() : getAudio();
+/** A pasted direct-media link stores its URL as the fileId (vs an uploaded-file id). */
+const isExternalUrl = (fileId: string) => /^https?:\/\//i.test(fileId);
 /** Has a Duet song/video loaded (not nothing, not the unlock blip of silence). */
-const isFile = (el: HTMLMediaElement) => el.src.includes("/api/files/") || el.src.includes("/api/movies/stream/") || el.src.startsWith("yt:");
+const isFile = (el: HTMLMediaElement) =>
+  el.src.includes("/api/files/") || el.src.includes("/api/movies/stream/") || el.src.startsWith("yt:") || isExternalUrl(el.src);
 const isYt = (el: HTMLMediaElement) => el.src.startsWith("yt:") || "nudge" in el;
 const srcFor = (d: Duet) =>
-  d.kind === "youtube" ? `yt:${d.fileId}` : d.kind === "movie" ? `/api/movies/stream/${d.fileId}` : `/api/files/${d.fileId}`;
+  d.kind === "youtube"
+    ? `yt:${d.fileId}`
+    : d.kind === "movie"
+      ? `/api/movies/stream/${d.fileId}`
+      : isExternalUrl(d.fileId) // a pasted direct-media link: stream it straight from the URL
+        ? d.fileId
+        : `/api/files/${d.fileId}`;
 /** Every element the engine may have loaded, created or not. */
 const allLoaded = () => [audioEl, videoEl, ...(ytCreated ? [ytEl()] : [])].filter(Boolean) as HTMLMediaElement[];
 let ytCreated = false;

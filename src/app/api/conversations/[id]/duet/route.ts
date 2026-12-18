@@ -3,6 +3,8 @@ import { isMember, isPlainChat, isRoom, memberIds, otherMember } from "@/server/
 import { blockReason, inCircle } from "@/server/circle";
 import { db } from "@/server/db";
 import { addDuetComment, duetComments, duetLibrary, duets, forgetMedia, isInLibrary, movieSong, songTitle, youtubeSong, type Song } from "@/server/duet";
+import { linkSong } from "@/server/link";
+import { youtubeId } from "@/lib/youtube";
 import { isMovieAdmin } from "@/server/movies";
 import { canAccessFile, getFile } from "@/server/files";
 import { error, json, readJson, withUser } from "@/server/http";
@@ -90,8 +92,16 @@ export async function POST(req: Request, ctx: Ctx) {
     /** The song/video the body names: an uploaded file, a YouTube link, or a deChat Movies video. */
     const pick = async (): Promise<Song | Response> => {
       if (typeof body.movie === "string") return movieSong(body.movie, isMovieAdmin(user)) ?? error("That movie isn't available", 404);
-      if (typeof body.youtube === "string") {
-        const found = await youtubeSong(id, body.youtube.slice(0, 500));
+      // A pasted link: `youtube` (legacy field) or the catch-all `link`. YouTube links keep
+      // the native player; anything else becomes a direct-media or embed Song via linkSong.
+      const linkInput = typeof body.link === "string" ? body.link : typeof body.youtube === "string" ? body.youtube : null;
+      if (linkInput !== null) {
+        const raw = linkInput.slice(0, 1000);
+        if (youtubeId(raw)) {
+          const found = await youtubeSong(id, raw.slice(0, 500));
+          return "error" in found ? error(found.error, 400) : found;
+        }
+        const found = await linkSong(raw);
         return "error" in found ? error(found.error, 400) : found;
       }
       return songFor(body.fileId, user.id, id) ?? error("Song not found", 404);

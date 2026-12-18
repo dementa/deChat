@@ -327,16 +327,19 @@ export function clearDuetComments(conversationId: string) {
 
 /** Record a song/video in the chat's "Played in this chat" list (newest first). */
 function remember(conversationId: string, song: Song, userId: string) {
+  // External links (YouTube, direct media URLs, embeds) live in duet_links, keyed by the
+  // URL/id and tagged with their kind. Uploaded files (fileId is a file row) go in duet_media.
+  const isExternal = song.kind === "youtube" || /^https?:\/\//i.test(song.fileId);
   if (song.kind === "movie") {
     db.prepare(
       `INSERT INTO duet_movies (conversation_id, video_id, title, duration, added_by, at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT DO UPDATE SET at = excluded.at, title = excluded.title, duration = excluded.duration`,
     ).run(conversationId, song.fileId, song.title, song.duration, userId, Date.now());
-  } else if (song.kind === "youtube") {
+  } else if (isExternal) {
     db.prepare(
-      `INSERT INTO duet_links (conversation_id, video_id, title, duration, added_by, at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT DO UPDATE SET at = excluded.at, title = excluded.title`,
-    ).run(conversationId, song.fileId, song.title, song.duration, userId, Date.now());
+      `INSERT INTO duet_links (conversation_id, video_id, title, duration, added_by, at, kind) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT DO UPDATE SET at = excluded.at, title = excluded.title, duration = excluded.duration, kind = excluded.kind`,
+    ).run(conversationId, song.fileId, song.title, song.duration, userId, Date.now(), song.kind);
   } else {
     db.prepare(
       `INSERT INTO duet_media (conversation_id, file_id, added_by, at) VALUES (?, ?, ?, ?)
@@ -388,17 +391,17 @@ export function movieSong(videoId: string, isAdmin: boolean): Song | null {
 export function duetLibrary(conversationId: string): DuetMedia[] {
   const links = db
     .prepare(
-      `SELECT video_id AS fileId, title, duration, added_by AS addedBy, at FROM duet_links
+      `SELECT video_id AS fileId, title, duration, added_by AS addedBy, at, kind FROM duet_links
         WHERE conversation_id = ? ORDER BY at DESC LIMIT 40`,
     )
-    .all(conversationId) as Omit<DuetMedia, "kind">[];
+    .all(conversationId) as (Omit<DuetMedia, "kind"> & { kind: DuetKind | null })[];
   const movies = db
     .prepare(
       `SELECT video_id AS fileId, title, duration, added_by AS addedBy, at FROM duet_movies
         WHERE conversation_id = ? ORDER BY at DESC LIMIT 40`,
     )
     .all(conversationId) as Omit<DuetMedia, "kind">[];
-  return [...uploadedLibrary(conversationId), ...links.map((l) => ({ ...l, kind: "youtube" as const })), ...movies.map((l) => ({ ...l, kind: "movie" as const }))]
+  return [...uploadedLibrary(conversationId), ...links.map((l) => ({ ...l, kind: l.kind ?? ("youtube" as const) })), ...movies.map((l) => ({ ...l, kind: "movie" as const }))]
     .sort((a, b) => b.at - a.at)
     .slice(0, 40);
 }
