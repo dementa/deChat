@@ -52,11 +52,20 @@ export const getVideo = () => {
 const ytEl = () => getYt() as unknown as HTMLMediaElement;
 const mediaFor = (kind: DuetKind | undefined): HTMLMediaElement =>
   kind === "video" || kind === "movie" ? getVideo() : kind === "youtube" ? ytEl() : getAudio();
+/** A pasted direct-media link stores its URL as the fileId (vs an uploaded-file id). */
+const isExternalUrl = (fileId: string) => /^https?:\/\//i.test(fileId);
 /** Has a Duet song/video loaded (not nothing, not the unlock blip of silence). */
-const isFile = (el: HTMLMediaElement) => el.src.includes("/api/files/") || el.src.includes("/api/movies/stream/") || el.src.startsWith("yt:");
+const isFile = (el: HTMLMediaElement) =>
+  el.src.includes("/api/files/") || el.src.includes("/api/movies/stream/") || el.src.startsWith("yt:") || isExternalUrl(el.src);
 const isYt = (el: HTMLMediaElement) => el.src.startsWith("yt:") || "nudge" in el;
 const srcFor = (d: Duet) =>
-  d.kind === "youtube" ? `yt:${d.fileId}` : d.kind === "movie" ? `/api/movies/stream/${d.fileId}` : `/api/files/${d.fileId}`;
+  d.kind === "youtube"
+    ? `yt:${d.fileId}`
+    : d.kind === "movie"
+      ? `/api/movies/stream/${d.fileId}`
+      : isExternalUrl(d.fileId) // a pasted direct-media link: stream it straight from the URL
+        ? d.fileId
+        : `/api/files/${d.fileId}`;
 /** Every element the engine may have loaded, created or not. */
 const allLoaded = () => [audioEl, videoEl, ...(ytCreated ? [ytEl()] : [])].filter(Boolean) as HTMLMediaElement[];
 let ytCreated = false;
@@ -223,6 +232,21 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
   /** Load the song if needed and line it up with everyone else. */
   const sync = useCallback(
     (d: Duet, fromTap = false) => {
+      // Embeds (foreign iframes) have no media element to drive — DuetScreen mounts
+      // the iframe. Just silence anything still playing and follow the server clock.
+      if (d.kind === "embed") {
+        for (const other of allLoaded()) {
+          if (!other.paused) {
+            selfPausing.current = true;
+            other.pause();
+          }
+        }
+        setYtVisible(false);
+        loadedFile.current = d.fileId;
+        useDuetPlayer.setState({ error: null });
+        if (fromTap) setNeedsTap(false);
+        return;
+      }
       if (d.kind === "youtube") ytCreated = true;
       const a = mediaFor(d.kind);
       // Switching between a song, a video and YouTube: silence the others.
@@ -303,6 +327,12 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
       const d = duets[conversationId];
       if (!d) return;
       if (joinedRef.current !== conversationId) return join(conversationId);
+      // Embed: can't drive a foreign iframe — just flip the shared play state for both.
+      if (d.kind === "embed") {
+        if (d.playing) send("pause", 0);
+        else send("play", 0);
+        return;
+      }
       const a = mediaFor(d.kind);
       if (useDuetPlayer.getState().needsTap && d.playing) return sync(d, true); // just me catching up
       if (d.playing) {
@@ -320,6 +350,7 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
   const seek = useCallback(
     (conversationId: string, seconds: number) => {
       if (joinedRef.current !== conversationId) return;
+      if (duetRef.current?.kind === "embed") return; // foreign iframe — can't seek it
       jump(active(), seconds);
       setTime(seconds);
       send("seek", seconds);
@@ -415,6 +446,12 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
     if (!joined) return;
     const t = window.setInterval(() => {
       const d = duetRef.current;
+      // Embeds: no media element to read or correct — just show the server clock.
+      if (d?.kind === "embed") {
+        setTime(expectedPosition(d, serverNow(), d.duration ?? undefined));
+        setDuration(d.duration ?? 0);
+        return;
+      }
       const a = active();
       setTime(a.currentTime);
       const len = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (d?.duration ?? 0);
@@ -532,11 +569,21 @@ export function DuetProvider({ children }: { children: React.ReactNode }) {
 /* The video picture: borrows the shared <video> while mounted         */
 /* ------------------------------------------------------------------ */
 
-export function DuetScreen({ className = "", youtube = false }: { className?: string; youtube?: boolean }) {
+export function DuetScreen({
+  className = "",
+  youtube = false,
+  embed = false,
+  embedSrc,
+}: {
+  className?: string;
+  youtube?: boolean;
+  embed?: boolean;
+  embedSrc?: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || embed) return;
     // YouTube's player can't be moved (it would reload): it's laid over this box instead.
     if (youtube) {
       setYtScreen(el);
@@ -547,7 +594,21 @@ export function DuetScreen({ className = "", youtube = false }: { className?: st
     return () => {
       if (videoHost && v.parentElement === el) videoHost.appendChild(v);
     };
-  }, [youtube]);
+  }, [youtube, embed]);
+  // An embeddable link (Vimeo, SoundCloud, …): its own player in an iframe. We can't
+  // drive its clock, so sync is best-effort — everyone just opens the same spot.
+  if (embed) {
+    return (
+      <iframe
+        src={embedSrc}
+        title="Duet"
+        className={`bg-black ${className}`}
+        allow="autoplay; fullscreen; encrypted-media; picture-in-picture; clipboard-write"
+        allowFullScreen
+        referrerPolicy="no-referrer"
+      />
+    );
+  }
   return <div ref={box} className={`overflow-hidden bg-black ${className}`} />;
 }
 
