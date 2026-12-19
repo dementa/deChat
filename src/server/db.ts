@@ -170,7 +170,15 @@ function open() {
   // Migration: duet_links now also holds non-YouTube links (direct media URLs, embeds);
   // the kind column says which (null = the original YouTube rows).
   const duetLinkCols = db.prepare("PRAGMA table_info(duet_links)").all() as { name: string }[];
-  if (!duetLinkCols.some((c) => c.name === "kind")) db.exec("ALTER TABLE duet_links ADD COLUMN kind TEXT");
+  if (!duetLinkCols.some((c) => c.name === "kind")) {
+    try {
+      db.exec("ALTER TABLE duet_links ADD COLUMN kind TEXT");
+    } catch (e) {
+      // Two build workers can import this module at once and race to add the
+      // column; the loser sees "duplicate column name" — harmless, ignore it.
+      if (!/duplicate column/i.test(String((e as Error).message))) throw e;
+    }
+  }
   // Migration: Duets used to post a "🎧 Duet · <title>" message per song. Move them to duet_media.
   const PREFIX = "🎧 Duet · ";
   const old = db
