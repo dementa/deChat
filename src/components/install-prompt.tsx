@@ -14,6 +14,8 @@ type Platform = "ios-safari" | "ios-other" | "ios-inapp" | "android" | "desktop"
 const DISMISS_KEY = "dechat:install-dismissed";
 const DISMISS_DAYS = 3;
 export const OPEN_INSTALL_EVENT = "dechat:install";
+/** Android has a real native app — send Android users there, not to the PWA. */
+const ANDROID_APP_URL = "/apps";
 
 function detect(): Platform {
   const ua = navigator.userAgent;
@@ -112,6 +114,12 @@ export function InstallPrompt() {
   };
 
   const install = async () => {
+    // Android: we ship a real native app, so send people to the download page
+    // instead of installing the web PWA.
+    if (platform === "android") {
+      window.location.href = ANDROID_APP_URL;
+      return;
+    }
     if (deferred) {
       await deferred.prompt();
       const { outcome } = await deferred.userChoice;
@@ -124,6 +132,8 @@ export function InstallPrompt() {
     setSheet(true); // iOS, or a browser without the install API: show the steps
   };
 
+  const android = platform === "android";
+
   if (installed || (!showBanner && !sheet)) return null;
 
   return createPortal(
@@ -134,14 +144,16 @@ export function InstallPrompt() {
             {/* eslint-disable-next-line @next/next/no-img-element -- static app icon */}
             <img src="/icons/icon-192.png" alt="" className="h-12 w-12 shrink-0 rounded-[13px]" />
             <div className="min-w-0 flex-1">
-              <p className="text-[14.5px] font-semibold">Install deChat</p>
-              <p className="text-[12px] leading-snug text-white/55">Full screen, home-screen icon, opens instantly.</p>
+              <p className="text-[14.5px] font-semibold">{android ? "Get the deChat app" : "Install deChat"}</p>
+              <p className="text-[12px] leading-snug text-white/55">
+                {android ? "The real Android app — faster, with notifications." : "Full screen, home-screen icon, opens instantly."}
+              </p>
             </div>
             <button
               onClick={install}
               className="h-9 shrink-0 rounded-full bg-white px-4 text-[13px] font-semibold text-black transition active:scale-95"
             >
-              {deferred ? "Install" : "How?"}
+              {android ? "Get app" : deferred ? "Install" : "How?"}
             </button>
             <button onClick={dismiss} aria-label="Not now" className="grid h-9 w-8 shrink-0 place-items-center text-white/45 hover:text-white/80">
               <CloseIcon className="h-4 w-4" />
@@ -163,8 +175,12 @@ export function InstallPrompt() {
               {/* eslint-disable-next-line @next/next/no-img-element -- static app icon */}
               <img src="/icons/icon-192.png" alt="" className="h-14 w-14 rounded-[15px]" />
               <div className="min-w-0 flex-1">
-                <h2 className="text-[19px] font-semibold tracking-[-0.02em]">Install deChat</h2>
-                <p className="mt-0.5 text-[13px] text-white/55">Get the app on your home screen. It&apos;s free and takes 10 seconds.</p>
+                <h2 className="text-[19px] font-semibold tracking-[-0.02em]">{android ? "Get the deChat app" : "Install deChat"}</h2>
+                <p className="mt-0.5 text-[13px] text-white/55">
+                  {android
+                    ? "The native Android app — download and install in seconds."
+                    : "Get the app on your home screen. It\u2019s free and takes 10 seconds."}
+                </p>
               </div>
               <button onClick={() => setSheet(false)} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full bg-white/10">
                 <CloseIcon className="h-3.5 w-3.5" />
@@ -190,6 +206,19 @@ function Steps({ platform, canPrompt, onInstall }: { platform: Platform; canProm
       setCopied(true);
     } catch {}
   };
+
+  // Android ships a real native app — download it instead of the web PWA.
+  // (Checked before canPrompt so Chrome's PWA install is never offered here.)
+  if (platform === "android") {
+    return (
+      <>
+        <button onClick={onInstall} className="mt-6 h-12 w-full rounded-full bg-white text-[15px] font-semibold text-black active:scale-[0.98]">
+          Download the Android app
+        </button>
+        <p className="mt-3 text-center text-[12.5px] text-white/55">Opens the download page. You may need to allow installing from your browser.</p>
+      </>
+    );
+  }
 
   if (canPrompt) {
     return (
@@ -231,22 +260,6 @@ function Steps({ platform, canPrompt, onInstall }: { platform: Platform; canProm
             Don&apos;t see it? Open this page in <b className="text-white/80">Safari</b> and try again.
           </p>
         )}
-      </ol>
-    );
-  }
-
-  if (platform === "android") {
-    return (
-      <ol className="mt-6 space-y-4">
-        <Step n={1}>
-          Tap the browser menu <b>⋮</b> (top-right).
-        </Step>
-        <Step n={2}>
-          Tap <b>Install app</b> or <b>Add to Home screen</b>.
-        </Step>
-        <Step n={3}>
-          Tap <b>Install</b>. deChat appears with your apps.
-        </Step>
       </ol>
     );
   }
