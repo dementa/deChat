@@ -75,6 +75,7 @@ export function DuetPage({ id }: { id: string }) {
   const playing = mine && !!duet?.playing && !needsTap;
   const video = !!duet && duet.kind !== "audio";
   const youtube = duet?.kind === "youtube";
+  const embed = duet?.kind === "embed";
   const mediaError = useDuetPlayer((s) => s.error);
   const [link, setLink] = useState("");
   const [linking, setLinking] = useState(false);
@@ -154,12 +155,19 @@ export function DuetPage({ id }: { id: string }) {
     const wasIdle = !duets[id];
     await duetAction(
       id,
-      kind === "youtube" ? { action: "queue", youtube: fileId } : kind === "movie" ? { action: "queue", movie: fileId } : { action: "queue", fileId },
+      kind === "youtube"
+        ? { action: "queue", youtube: fileId }
+        : kind === "link"
+          ? { action: "queue", link: fileId }
+          : kind === "movie"
+            ? { action: "queue", movie: fileId }
+            : { action: "queue", fileId },
     );
     if (wasIdle || !joined) join(id);
   };
 
-  /** Paste a YouTube link: it plays now if nothing is on, otherwise joins Up next. */
+  /** Paste any link — YouTube, a direct media URL, or an embeddable site. Plays now
+   *  if nothing is on, otherwise joins Up next. The server resolves the kind. */
   const addLink = async () => {
     const value = link.trim();
     if (!value || linking) return;
@@ -170,7 +178,7 @@ export function DuetPage({ id }: { id: string }) {
     setLinking(true);
     try {
       const wasPlaying = !!duets[id];
-      await queue(value, "youtube");
+      await queue(value, ytId ? "youtube" : "link");
       setLink("");
       if (wasPlaying) setNotice("Added to Up next");
     } catch (e) {
@@ -226,7 +234,7 @@ export function DuetPage({ id }: { id: string }) {
   };
 
   /** Uploaded videos and Movies: the live player (controls, comments and reactions float over the picture). */
-  const live = video && mine && !youtube && !theater;
+  const live = video && mine && !youtube && !embed && !theater;
 
   /** Add to the Duet: upload, my files, Movies, a YouTube link — as tiles. */
   const addControls = (
@@ -292,7 +300,7 @@ export function DuetPage({ id }: { id: string }) {
           }}
           inputMode="url"
           autoComplete="off"
-          placeholder="Paste a YouTube link"
+          placeholder="Paste any link — YouTube, media, …"
           aria-label="YouTube link"
           className="min-w-0 flex-1 bg-transparent text-[14px] text-white outline-none placeholder:text-white/40"
         />
@@ -330,7 +338,7 @@ export function DuetPage({ id }: { id: string }) {
   const sheets = (
     <>
       {roomSheet && room && <RoomSheet room={room} onClose={() => setRoomSheet(false)} />}
-      {theater && mine && video && <DuetTheater id={id} onClose={closeTheater} />}
+      {theater && mine && video && !embed && <DuetTheater id={id} onClose={closeTheater} />}
       {pickingMovie && (
         <MoviePickerSheet
           onClose={() => setPickingMovie(false)}
@@ -433,9 +441,9 @@ export function DuetPage({ id }: { id: string }) {
               ) : live ? (
                 <DuetLive id={id} mode="inline" onExpand={() => setTheater(true)} />
               ) : mine ? (
-                // YouTube: its own picture (nothing can float over it), our controls under it.
+                // YouTube / embeds: their own picture (nothing can float over it), our controls under it.
                 <div>
-                  <DuetScreen youtube className="aspect-video w-full rounded-[18px]" />
+                  <DuetScreen youtube={youtube} embed={embed} embedSrc={duet.fileId} className="aspect-video w-full rounded-[18px]" />
                   <div className={`mt-2.5 flex items-center gap-1 rounded-2xl px-1.5 py-1 ${glass}`}>
                     <button onClick={() => toggle(id)} aria-label={playing ? `Pause for ${all}` : `Play for ${all}`} className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
                       {playing ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="ml-0.5 h-5 w-5" fill="currentColor" />}
@@ -449,9 +457,11 @@ export function DuetPage({ id }: { id: string }) {
                         <SkipForward className="h-[18px] w-[18px]" fill="currentColor" />
                       </button>
                     )}
-                    <button onClick={() => setTheater(true)} aria-label="Full screen" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
-                      <Maximize className="h-[18px] w-[18px]" />
-                    </button>
+                    {!embed && (
+                      <button onClick={() => setTheater(true)} aria-label="Full screen" className="grid h-10 w-10 shrink-0 place-items-center rounded-full hover:bg-white/10">
+                        <Maximize className="h-[18px] w-[18px]" />
+                      </button>
+                    )}
                   </div>
                   {needsTap && duet.playing && <p className="mt-2 text-center text-[12px] text-white/60">Tap the video to start it on this device.</p>}
                 </div>
@@ -486,7 +496,7 @@ export function DuetPage({ id }: { id: string }) {
                 <p className="line-clamp-2 text-[18px] font-semibold leading-snug tracking-[-0.015em]">{duet.title}</p>
                 <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-white/55">
                   <KindIcon kind={duet.kind} className="h-3.5 w-3.5" />
-                  {duet.kind === "youtube" ? "YouTube" : duet.kind === "movie" ? "deChat Movies" : "Video"} · picked by {nameOf(duet.startedBy)} · {mine ? hereLine : `not ${verb} here`}
+                  {duet.kind === "youtube" ? "YouTube" : duet.kind === "movie" ? "deChat Movies" : duet.kind === "embed" ? "Web" : "Video"} · picked by {nameOf(duet.startedBy)} · {mine ? hereLine : `not ${verb} here`}
                 </p>
               </div>
             </div>
@@ -516,7 +526,7 @@ export function DuetPage({ id }: { id: string }) {
                   {called ? `Called ${ringWho}` : `Call ${ringWho} in`}
                 </Chip>
               )}
-              {mine && canPip && !youtube && (
+              {mine && canPip && !youtube && !embed && (
                 <Chip Icon={PictureInPicture2} onClick={() => videoTools().pip()}>
                   Floating window
                 </Chip>
@@ -666,7 +676,7 @@ function Chip({ Icon, children, onClick, danger, disabled }: { Icon: LucideIcon;
 }
 
 function KindIcon({ kind, className }: { kind: string; className?: string }) {
-  const I = kind === "audio" ? Music : kind === "youtube" ? MonitorPlay : kind === "movie" ? Clapperboard : Film;
+  const I = kind === "audio" ? Music : kind === "youtube" || kind === "embed" ? MonitorPlay : kind === "movie" ? Clapperboard : Film;
   return <I className={className} />;
 }
 
@@ -675,6 +685,12 @@ function Thumb({ kind, fileId, title = "", className = "", still }: { kind: stri
   if (kind === "youtube")
     // eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail
     return <img src={`https://i.ytimg.com/vi/${fileId}/hqdefault.jpg`} alt="" className={`object-cover ${className}`} />;
+  if (kind === "embed")
+    return (
+      <span className={`grid place-items-center bg-[#141416] ${className}`}>
+        <MonitorPlay className="h-6 w-6 text-white/55" />
+      </span>
+    );
   if (kind === "audio") return <SongThumb fileId={fileId} title={title} className={className} />;
   const src = kind === "movie" ? `/api/movies/stream/${fileId}` : `/api/files/${fileId}`;
   return (

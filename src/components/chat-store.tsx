@@ -12,6 +12,7 @@ import { LIMITS, type Circle, type ConversationSummary, type Duet, type DuetMedi
 export type DuetAction =
   | { action: "start" | "queue"; fileId: string }
   | { action: "start" | "queue"; youtube: string }
+  | { action: "start" | "queue"; link: string }
   | { action: "start" | "queue"; movie: string }
   | { action: "duration"; fileId: string; seconds: number }
   | { action: "call" }
